@@ -29,16 +29,20 @@ export const classesStore = createLocalStore<ClassItem>(CLASSES_STORAGE_KEY, INI
 export const batchesStore = createLocalStore<BatchItem>(BATCHES_STORAGE_KEY, INITIAL_BATCHES);
 export const schedulesStore = createLocalStore<ScheduleItem>(SCHEDULES_STORAGE_KEY, INITIAL_SCHEDULES);
 
+const pendingDeletedBatchIds = new Set<string>();
+
 /**
- * Synchronize batches from SQLite backend
+ * Synchronize batches from Backend API
  */
 export async function syncBatchesWithBackend(): Promise<BatchItem[]> {
   if (!hasStoredToken()) return batchesStore.get();
   try {
     const backendBatches = await api.get<any[]>('/batches');
-    if (Array.isArray(backendBatches) && backendBatches.length > 0) {
+    if (Array.isArray(backendBatches)) {
       const existing = batchesStore.get();
-      const mapped: BatchItem[] = backendBatches.map((b: any) => {
+      const mapped: BatchItem[] = backendBatches
+        .filter((b: any) => !pendingDeletedBatchIds.has(b.id))
+        .map((b: any) => {
         const prev = existing.find((e) => e.id === b.id);
         const timings = (b.timing || '06:00 PM - 07:30 PM').split('-');
         const startTime = timings[0]?.trim() || prev?.startTime || '06:00 PM';
@@ -69,24 +73,14 @@ export async function syncBatchesWithBackend(): Promise<BatchItem[]> {
         };
       });
 
-      const map = new Map<string, BatchItem>();
-      existing.forEach((item) => map.set(item.id, item));
-      mapped.forEach((item) => map.set(item.id, item));
-      const merged = Array.from(map.values());
-
-      batchesStore.set(merged);
-      return merged;
+      batchesStore.set(mapped);
+      return mapped;
     }
   } catch (err) {
     console.warn('Could not sync batches with Express API:', err);
   }
 
-  const current = batchesStore.get();
-  if (current.length === 0 && INITIAL_BATCHES.length > 0) {
-    batchesStore.set(INITIAL_BATCHES);
-    return INITIAL_BATCHES;
-  }
-  return current;
+  return batchesStore.get();
 }
 
 export async function syncClassesWithBackend(): Promise<ClassItem[]> {
@@ -534,8 +528,15 @@ export function deleteBatch(id: string): { success: boolean; error?: string } {
     });
   }
 
+  // Mark pending deletion so concurrent syncs cannot resurrect it
+  pendingDeletedBatchIds.add(id);
+
   // Asynchronously delete via Express API
-  api.delete(`/batches/${id}`).catch((err) => console.warn('Failed to delete batch in Express API:', err));
+  api.delete(`/batches/${id}`)
+    .catch((err) => console.warn('Failed to delete batch in Express API:', err))
+    .finally(() => {
+      pendingDeletedBatchIds.delete(id);
+    });
 
   return { success: true };
 }
