@@ -382,42 +382,70 @@ export const MonthlyReportCardDispatcher: React.FC = () => {
                     isDispatched ? 'bg-emerald-50/20 dark:bg-emerald-950/10' : ''
                   }`}
                 >
-                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    {/* Student Basic Info */}
-                    <div className="flex items-start gap-3.5 min-w-[260px]">
-                      <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-700 text-white flex items-center justify-center font-bold text-sm shadow-sm shrink-0">
-                        {student.name.charAt(0)}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <h4 className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
-                            {student.name}
-                          </h4>
-                          {isDispatched && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 flex items-center gap-1">
-                              <CheckCircle2 className="w-3 h-3" />
-                              Sent
-                            </span>
-                          )}
+                  <div className="flex flex-col gap-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      {/* Student Basic Info */}
+                      <div className="flex items-start gap-3.5 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-700 text-white flex items-center justify-center font-bold text-sm shadow-sm shrink-0">
+                          {student.name.charAt(0)}
                         </div>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                          রোল: <span className="font-mono font-semibold">{student.rollNumber || 'N/A'}</span> •{' '}
-                          {student.className} • {student.batchName}
-                        </p>
-                        <p className="text-[11px] text-slate-400 mt-0.5 font-mono">
-                          অভিভাবক: {student.parentPhone || student.phone || 'ফোন নেই'}
-                        </p>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <h4 className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
+                              {student.name}
+                            </h4>
+                            {isDispatched && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 flex items-center gap-1">
+                                <CheckCircle2 className="w-3 h-3" />
+                                Sent
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                            রোল: <span className="font-mono font-semibold">{student.rollNumber || 'N/A'}</span> •{' '}
+                            {student.className} • {student.batchName}
+                          </p>
+                          <p className="text-[11px] text-slate-400 mt-0.5 font-mono">
+                            অভিভাবক: {student.parentPhone || student.phone || 'ফোন নেই'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Action Buttons */}
+                      <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setSelectedStudentForPreview(student)}
+                          title="কার্ড প্রিভিউ ও প্রিন্ট"
+                        >
+                          <Eye className="w-3.5 h-3.5 mr-1" />
+                          Preview
+                        </Button>
+
+                        <button
+                          onClick={() => handleSendWhatsApp(student)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-sm cursor-pointer ${
+                            isDispatched
+                              ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                              : 'bg-emerald-500 hover:bg-emerald-600 text-white hover:shadow-md'
+                          }`}
+                          title="অভিভাবকের হোয়াটসঅ্যাপে রিপোর্ট পাঠান"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          {isDispatched ? 'Resend WhatsApp' : 'Send WhatsApp'}
+                        </button>
                       </div>
                     </div>
 
                     {/* Performance Metrics Badges */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 flex-1">
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 w-full">
                       {/* Attendance */}
-                      <div className="bg-slate-50 dark:bg-slate-950/60 p-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                      <div className="bg-slate-50 dark:bg-slate-950/60 px-3.5 py-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800">
+                        <span className="text-[11px] font-bold text-slate-400 tracking-wide block whitespace-nowrap">
                           উপস্থিতি
                         </span>
-                        <div className="flex items-baseline gap-1 mt-0.5">
+                        <div className="flex items-baseline gap-1.5 mt-1 whitespace-nowrap">
                           <span
                             className={`text-sm font-black font-mono ${
                               metrics.attendance.percentage >= 80
@@ -427,18 +455,18 @@ export const MonthlyReportCardDispatcher: React.FC = () => {
                           >
                             {metrics.attendance.percentage}%
                           </span>
-                          <span className="text-[10px] text-slate-400 font-mono">
+                          <span className="text-xs text-slate-400 font-mono">
                             ({metrics.attendance.attended}/{metrics.attendance.total})
                           </span>
                         </div>
                       </div>
 
                       {/* Homework */}
-                      <div className="bg-slate-50 dark:bg-slate-950/60 p-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                      <div className="bg-slate-50 dark:bg-slate-950/60 px-3.5 py-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800">
+                        <span className="text-[11px] font-bold text-slate-400 tracking-wide block whitespace-nowrap">
                           হোমওয়ার্ক
                         </span>
-                        <div className="flex items-baseline gap-1 mt-0.5">
+                        <div className="flex items-baseline gap-1.5 mt-1 whitespace-nowrap">
                           <span
                             className={`text-sm font-black font-mono ${
                               metrics.homework.percentage >= 75
@@ -448,18 +476,18 @@ export const MonthlyReportCardDispatcher: React.FC = () => {
                           >
                             {metrics.homework.percentage}%
                           </span>
-                          <span className="text-[10px] text-slate-400 font-mono">
+                          <span className="text-xs text-slate-400 font-mono">
                             ({metrics.homework.submitted}/{metrics.homework.total})
                           </span>
                         </div>
                       </div>
 
                       {/* Exam / Test Average */}
-                      <div className="bg-slate-50 dark:bg-slate-950/60 p-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                      <div className="bg-slate-50 dark:bg-slate-950/60 px-3.5 py-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800">
+                        <span className="text-[11px] font-bold text-slate-400 tracking-wide block whitespace-nowrap">
                           পরীক্ষার গড়
                         </span>
-                        <div className="flex items-baseline gap-1.5 mt-0.5">
+                        <div className="flex items-baseline gap-1.5 mt-1 whitespace-nowrap">
                           {metrics.exam.examsCount > 0 ? (
                             <>
                               <span className="text-sm font-black font-mono text-purple-600 dark:text-purple-400">
@@ -478,11 +506,11 @@ export const MonthlyReportCardDispatcher: React.FC = () => {
                       </div>
 
                       {/* Fee Status */}
-                      <div className="bg-slate-50 dark:bg-slate-950/60 p-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                      <div className="bg-slate-50 dark:bg-slate-950/60 px-3.5 py-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800">
+                        <span className="text-[11px] font-bold text-slate-400 tracking-wide block whitespace-nowrap">
                           টিউশন ফি
                         </span>
-                        <div className="mt-0.5">
+                        <div className="mt-1 whitespace-nowrap">
                           {metrics.fee.status === 'Paid' ? (
                             <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
                               পরিশোধিত ✓
@@ -494,32 +522,6 @@ export const MonthlyReportCardDispatcher: React.FC = () => {
                           )}
                         </div>
                       </div>
-                    </div>
-
-                    {/* Action Buttons */}
-                    <div className="flex items-center gap-2 shrink-0 self-end lg:self-center">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setSelectedStudentForPreview(student)}
-                        title="কার্ড প্রিভিউ ও প্রিন্ট"
-                      >
-                        <Eye className="w-3.5 h-3.5 mr-1" />
-                        Preview
-                      </Button>
-
-                      <button
-                        onClick={() => handleSendWhatsApp(student)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-sm cursor-pointer ${
-                          isDispatched
-                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                            : 'bg-emerald-500 hover:bg-emerald-600 text-white hover:shadow-md'
-                        }`}
-                        title="অভিভাবকের হোয়াটসঅ্যাপে রিপোর্ট পাঠান"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        {isDispatched ? 'Resend WhatsApp' : 'Send WhatsApp'}
-                      </button>
                     </div>
                   </div>
 

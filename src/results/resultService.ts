@@ -362,7 +362,7 @@ export function getResultStats(): ResultStats {
     sumAvg += l.classAverage;
   });
 
-  const overallClassAverage = ledgers.length > 0 ? Math.round((sumAvg / ledgers.length) * 10) / 10 : 82.5;
+  const overallClassAverage = ledgers.length > 0 ? Math.round((sumAvg / ledgers.length) * 10) / 10 : 0;
 
   return {
     totalLedgers: ledgers.length,

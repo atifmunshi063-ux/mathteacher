@@ -28,7 +28,7 @@ export const ResultsLandingView: React.FC = () => {
         <div>
           <div className="flex items-center gap-2 mb-1">
             <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-              Module I • Features 81–90
+              Gradebook
             </span>
             <span className="text-xs text-slate-400">Teacher Gradebook, Term Marks & Report Cards</span>
           </div>
@@ -46,7 +46,7 @@ export const ResultsLandingView: React.FC = () => {
         <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs">
           <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Class Average</span>
           <span className="text-2xl font-black font-mono text-emerald-600">
-            {stats.overallClassAverage}%
+            {stats.totalScoresRecorded > 0 ? `${stats.overallClassAverage}%` : '—'}
           </span>
           <span className="text-[11px] text-slate-400 block mt-0.5">Across all assessments</span>
         </div>

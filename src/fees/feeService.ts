@@ -220,10 +220,25 @@ export function updateFeePaymentDriveInfo(
 
 const DEFAULT_MONTH = new Date().toLocaleString('default', { month: 'long', year: 'numeric' });
 
+export function normalizeMonthKey(value?: string): string {
+  if (!value) return '';
+  const trimmed = value.trim();
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{1,2})/);
+  if (isoMatch) {
+    return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}`;
+  }
+  const parsed = new Date(`1 ${trimmed}`);
+  if (!Number.isNaN(parsed.getTime())) {
+    return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}`;
+  }
+  return trimmed.toLowerCase();
+}
+
 export function getStudentFeeProfiles(currentMonth = DEFAULT_MONTH): StudentFeeProfile[] {
   const students = getAllStudents().filter((s) => s.status === 'active');
   const payments = getAllPayments();
   const customOverrides = getCustomFeesMap();
+  const targetMonthKey = normalizeMonthKey(currentMonth);
 
   return students.map((std) => {
     const standardFee = BATCH_DEFAULT_FEES[std.batchId] || 1500;
@@ -231,7 +246,7 @@ export function getStudentFeeProfiles(currentMonth = DEFAULT_MONTH): StudentFeeP
     const effectiveFee = custom ? custom.fee : standardFee;
 
     const monthPayments = payments.filter(
-      (p) => p.studentId === std.id && p.month === currentMonth
+      (p) => p.studentId === std.id && normalizeMonthKey(p.month) === targetMonthKey
     );
     const paidSum = monthPayments.reduce((sum, p) => sum + p.amountPaid, 0);
 
