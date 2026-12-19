@@ -18,6 +18,9 @@ import {
   Flag,
   FileSpreadsheet,
   BookOpen,
+  Copy,
+  CheckCircle2,
+  X,
 } from 'lucide-react';
 import { useTeaching } from '../../teaching/useTeaching';
 import { useExams } from '../../exams/useExams';
@@ -69,6 +72,8 @@ export const RoutineView: React.FC<RoutineViewProps> = ({
     updateSchedule,
     rescheduleClass,
     cancelSchedule,
+    previewMonthlyRoutineRollover,
+    copyRoutineToMonth,
   } = useTeaching();
 
   const { papers: exams } = useExams();
@@ -96,6 +101,18 @@ export const RoutineView: React.FC<RoutineViewProps> = ({
   const [selectedSchedule, setSelectedSchedule] = useState<ScheduleItem | null>(null);
   const [scheduleToReschedule, setScheduleToReschedule] = useState<ScheduleItem | null>(null);
   const [scheduleToCancel, setScheduleToCancel] = useState<ScheduleItem | null>(null);
+  const [isRolloverModalOpen, setIsRolloverModalOpen] = useState(false);
+  const [rolloverMessage, setRolloverMessage] = useState<string | null>(null);
+
+  const sourceMonthKey = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, '0')}`;
+  const nextMonthDate = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1);
+  const targetMonthKey = `${nextMonthDate.getFullYear()}-${String(nextMonthDate.getMonth() + 1).padStart(2, '0')}`;
+  const sourceMonthLabel = currentDate.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+  const targetMonthLabel = nextMonthDate.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+  const rolloverPreview = useMemo(
+    () => (isRolloverModalOpen ? previewMonthlyRoutineRollover(sourceMonthKey, targetMonthKey) : null),
+    [isRolloverModalOpen, previewMonthlyRoutineRollover, sourceMonthKey, targetMonthKey, schedules]
+  );
 
   // Derive Week Days (Monday to Sunday) for current week
   const weekDays = useMemo(() => {
@@ -251,6 +268,15 @@ export const RoutineView: React.FC<RoutineViewProps> = ({
         {!isStudent && (
           <div className="flex items-center gap-2 flex-wrap">
             <Button
+              id="btn-copy-routine-next-month"
+              variant="secondary"
+              size="sm"
+              onClick={() => setIsRolloverModalOpen(true)}
+              icon={<Copy className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />}
+            >
+              Copy Routine → Next Month
+            </Button>
+            <Button
               id="btn-open-holiday-modal"
               variant="secondary"
               size="sm"
@@ -274,6 +300,23 @@ export const RoutineView: React.FC<RoutineViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Rollover Success Feedback Banner */}
+      {rolloverMessage && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-200 text-xs font-medium">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>{rolloverMessage}</span>
+          </div>
+          <button
+            onClick={() => setRolloverMessage(null)}
+            className="text-emerald-600 hover:text-emerald-800 dark:text-emerald-400 cursor-pointer"
+            aria-label="Dismiss"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Next Class Live Highlight Widget */}
       <NextClassWidget
@@ -616,6 +659,78 @@ export const RoutineView: React.FC<RoutineViewProps> = ({
             setScheduleToCancel(null);
           }}
         />
+      )}
+
+      {/* Copy Routine to Next Month Modal */}
+      {isRolloverModalOpen && rolloverPreview && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  Copy Regular Routine to Next Month
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {sourceMonthLabel} → <span className="font-semibold text-indigo-600 dark:text-indigo-400">{targetMonthLabel}</span>
+                </p>
+              </div>
+              <button
+                onClick={() => setIsRolloverModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                aria-label="Close modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              <div className="flex items-center justify-between p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/60 dark:border-indigo-800/50">
+                <span className="text-slate-700 dark:text-slate-300 font-medium">Regular weekly slots detected</span>
+                <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300">{rolloverPreview.regularTemplateCount}</span>
+              </div>
+              <div className="flex items-center justify-between p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-800/50">
+                <span className="text-slate-700 dark:text-slate-300 font-medium">New sessions to create in {targetMonthLabel}</span>
+                <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300">{rolloverPreview.sessionsToCreate}</span>
+              </div>
+              <div className="flex items-center justify-between p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/60 dark:border-amber-800/50">
+                <span className="text-slate-700 dark:text-slate-300 font-medium">Extra classes automatically excluded</span>
+                <span className="font-mono font-bold text-amber-700 dark:text-amber-300">{rolloverPreview.excludedExtraCount}</span>
+              </div>
+              {rolloverPreview.sessionsAlreadyExisting > 0 && (
+                <p className="text-[11px] text-slate-400">
+                  {rolloverPreview.sessionsAlreadyExisting} session(s) already exist in {targetMonthLabel} and will be skipped.
+                </p>
+              )}
+              {rolloverPreview.regularTemplateCount === 0 && (
+                <p className="text-[11px] text-rose-500">
+                  No regular (non-extra) classes found in {sourceMonthLabel}. Schedule regular classes first.
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <Button variant="secondary" size="sm" onClick={() => setIsRolloverModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={rolloverPreview.sessionsToCreate === 0}
+                onClick={() => {
+                  const res = copyRoutineToMonth(sourceMonthKey, targetMonthKey);
+                  setIsRolloverModalOpen(false);
+                  setRolloverMessage(
+                    `Copied ${res.createdCount} regular class session(s) to ${targetMonthLabel}` +
+                    (res.excludedExtraCount > 0 ? ` (${res.excludedExtraCount} extra class(es) excluded).` : '.')
+                  );
+                }}
+                icon={<Copy className="w-3.5 h-3.5" />}
+              >
+                Copy to {targetMonthLabel}
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

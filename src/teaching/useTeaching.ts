@@ -32,6 +32,8 @@ import {
   cancelSchedule,
   rescheduleClass,
   detectScheduleConflict,
+  previewMonthlyRoutineRollover,
+  copyRoutineToMonth,
   getTeachingStats,
   getNextUpcomingClass,
   subscribeToTeachingStore,
@@ -110,5 +112,7 @@ export function useTeaching() {
     cancelSchedule,
     rescheduleClass,
     detectScheduleConflict,
+    previewMonthlyRoutineRollover,
+    copyRoutineToMonth,
   };
 }

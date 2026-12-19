@@ -1693,3 +1693,10 @@ input[type="range"]::-moz-range-thumb {
 .theme-playful-education div[class*="peer-checked:bg-indigo-600"] {
   background-color: #ea580c !important;
 }
+
+/* Hide floating reCAPTCHA badge so it never overlaps dashboard controls */
+.grecaptcha-badge {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}

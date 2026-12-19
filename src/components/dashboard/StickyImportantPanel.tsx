@@ -10,22 +10,7 @@ interface Notice {
   date: string;
 }
 
-const MOCK_NOTICES: Notice[] = [
-  {
-    id: '1',
-    type: 'exam',
-    title: 'Mid-Term Math Exam',
-    subtitle: 'Class 10 - All Sections',
-    date: 'Tomorrow, 10:00 AM'
-  },
-  {
-    id: '2',
-    type: 'alert',
-    title: 'Pending Homework Reviews',
-    subtitle: '15 submissions waiting for your feedback',
-    date: 'Due Today'
-  }
-];
+const MOCK_NOTICES: Notice[] = [];
 
 export function StickyImportantPanel() {
   const [isVisible, setIsVisible] = React.useState(true);

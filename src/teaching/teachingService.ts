@@ -929,6 +929,138 @@ export function createSchedule(
   return { success: true, scheduleItem: newSchedule };
 }
 
+export interface MonthlyRolloverPreview {
+  sourceMonth: string; // "YYYY-MM"
+  targetMonth: string; // "YYYY-MM"
+  regularTemplateCount: number;
+  excludedExtraCount: number;
+  excludedCancelledCount: number;
+  sessionsToCreate: number;
+  sessionsAlreadyExisting: number;
+}
+
+function buildMonthlyRoutinePlan(sourceMonth: string, targetMonth: string) {
+  const allSchedules = getSchedules();
+  const sourceItems = allSchedules.filter((s) => s.date.startsWith(`${sourceMonth}-`));
+
+  let excludedExtraCount = 0;
+  let excludedCancelledCount = 0;
+
+  // Extract unique weekly routine slots from regular (non-extra, non-cancelled) classes
+  const templateMap = new Map<string, { item: ScheduleItem; dayOfWeek: number }>();
+
+  sourceItems.forEach((item) => {
+    if (item.isExtraClass) {
+      excludedExtraCount += 1;
+      return;
+    }
+    if (item.status === 'cancelled') {
+      excludedCancelledCount += 1;
+      return;
+    }
+    const [y, m, d] = item.date.split('-').map(Number);
+    const dayOfWeek = new Date(y, m - 1, d).getDay();
+    const key = `${item.batchId}|${dayOfWeek}|${item.startTime}|${item.endTime}`;
+    if (!templateMap.has(key)) {
+      templateMap.set(key, { item, dayOfWeek });
+    }
+  });
+
+  const existingTargetKeys = new Set(
+    allSchedules
+      .filter((s) => s.date.startsWith(`${targetMonth}-`))
+      .map((s) => `${s.batchId}|${s.date}|${s.startTime}`)
+  );
+
+  const [targetYear, targetMonthNum] = targetMonth.split('-').map(Number);
+  const daysInTargetMonth = new Date(targetYear, targetMonthNum, 0).getDate();
+
+  const itemsToCreate: ScheduleItem[] = [];
+  let sessionsAlreadyExisting = 0;
+  const now = new Date().toISOString();
+
+  for (let day = 1; day <= daysInTargetMonth; day += 1) {
+    const dt = new Date(targetYear, targetMonthNum - 1, day);
+    const dow = dt.getDay();
+    const dateStr = `${targetYear}-${String(targetMonthNum).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+    templateMap.forEach(({ item, dayOfWeek }) => {
+      if (dayOfWeek !== dow) return;
+      const targetKey = `${item.batchId}|${dateStr}|${item.startTime}`;
+      if (existingTargetKeys.has(targetKey)) {
+        sessionsAlreadyExisting += 1;
+        return;
+      }
+
+      itemsToCreate.push({
+        id: generateSafeId('sch'),
+        teacherId: item.teacherId,
+        classId: item.classId,
+        className: item.className,
+        batchId: item.batchId,
+        batchName: item.batchName,
+        date: dateStr,
+        startTime: item.startTime,
+        endTime: item.endTime,
+        durationMinutes: item.durationMinutes,
+        room: item.room,
+        topic: item.topic || '',
+        notes: item.notes || '',
+        recurrence: item.recurrence?.type && item.recurrence.type !== 'none'
+          ? item.recurrence
+          : { type: 'weekly' },
+        status: 'upcoming',
+        isExtraClass: false,
+        colorTheme: item.colorTheme || 'indigo',
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+  }
+
+  return {
+    preview: {
+      sourceMonth,
+      targetMonth,
+      regularTemplateCount: templateMap.size,
+      excludedExtraCount,
+      excludedCancelledCount,
+      sessionsToCreate: itemsToCreate.length,
+      sessionsAlreadyExisting,
+    } as MonthlyRolloverPreview,
+    itemsToCreate,
+  };
+}
+
+export function previewMonthlyRoutineRollover(
+  sourceMonth: string,
+  targetMonth: string
+): MonthlyRolloverPreview {
+  return buildMonthlyRoutinePlan(sourceMonth, targetMonth).preview;
+}
+
+export function copyRoutineToMonth(
+  sourceMonth: string,
+  targetMonth: string
+): { success: boolean; createdCount: number; skippedCount: number; excludedExtraCount: number } {
+  const { preview, itemsToCreate } = buildMonthlyRoutinePlan(sourceMonth, targetMonth);
+
+  if (itemsToCreate.length > 0) {
+    schedulesStore.update((existing) => [...existing, ...itemsToCreate]);
+    itemsToCreate.forEach((sch) => {
+      api.post('/schedules', sch)
+        .catch((err) => console.warn('Could not save rolled-over schedule to Express API:', err));
+    });
+  }
+
+  return {
+    success: true,
+    createdCount: itemsToCreate.length,
+    skippedCount: preview.sessionsAlreadyExisting,
+    excludedExtraCount: preview.excludedExtraCount,
+  };
+}
+
 export function updateSchedule(
   id: string,
   updates: Partial<ScheduleItem>,

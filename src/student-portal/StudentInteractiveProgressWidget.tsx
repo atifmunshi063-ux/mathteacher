@@ -337,7 +337,7 @@ export const StudentInteractiveProgressWidget: React.FC<StudentInteractiveProgre
       {/* Footer Navigation Link */}
       <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
         <span className="text-slate-400 font-mono text-[11px]">
-          Overall Academic Average: {reportCard?.overallAverage || 85}%
+          Overall Academic Average: {reportCard?.overallAverage ? `${reportCard.overallAverage}%` : '—'}
         </span>
         <button
           onClick={() => onNavigateTab('report-card')}

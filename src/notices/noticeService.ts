@@ -23,50 +23,7 @@ export interface Notice {
 
 const NOTICES_STORAGE_KEY = 'mathteacher_notices_v4';
 
-export const INITIAL_NOTICES: Notice[] = [
-  {
-    id: 'notice_math_olympiad_2026',
-    title: 'Regional Mathematics Olympiad (RMO) Intensive Workshop',
-    content: 'Special problem-solving session focusing on Number Theory, Modular Arithmetic, and Advanced Combinatorics scheduled for this Sunday at 10:00 AM. Attendance is recommended for all batches.',
-    message: 'Special problem-solving session focusing on Number Theory, Modular Arithmetic, and Advanced Combinatorics scheduled for this Sunday at 10:00 AM.',
-    audienceType: 'global',
-    audienceIds: [],
-    isUrgent: true,
-    createdBy: 'Mathematics Faculty',
-    sentBy: 'Mathematics Faculty',
-    createdAt: new Date(Date.now() - 3600 * 1000 * 24 * 1).toISOString(),
-    readBy: [],
-    category: 'Workshop',
-  },
-  {
-    id: 'notice_batch_test_syllabus',
-    title: 'Upcoming Assessment: Definite Integrals & Differential Equations',
-    content: 'Comprehensive offline evaluation next week. Chapters included: Definite Integrals, Area under curves, and First-Order Differential Equations. Submit pending worksheets before Friday.',
-    message: 'Comprehensive offline evaluation next week covering Definite Integrals and Differential Equations.',
-    audienceType: 'global',
-    audienceIds: [],
-    isUrgent: false,
-    createdBy: 'Mathematics Faculty',
-    sentBy: 'Mathematics Faculty',
-    createdAt: new Date(Date.now() - 3600 * 1000 * 24 * 3).toISOString(),
-    readBy: [],
-    category: 'Exam',
-  },
-  {
-    id: 'notice_doubt_clearing_camp',
-    title: 'Weekly 1-on-1 Doubt Clearing Desk Active',
-    content: 'Doubt clearing hours are now open every Saturday from 3:00 PM to 5:30 PM. Students can bring previous exam papers, homework questions, or textbook queries.',
-    message: 'Weekly doubt clearing hours every Saturday from 3:00 PM to 5:30 PM.',
-    audienceType: 'global',
-    audienceIds: [],
-    isUrgent: false,
-    createdBy: 'Mathematics Faculty',
-    sentBy: 'Mathematics Faculty',
-    createdAt: new Date(Date.now() - 3600 * 1000 * 24 * 6).toISOString(),
-    readBy: [],
-    category: 'Academic',
-  },
-];
+export const INITIAL_NOTICES: Notice[] = [];
 
 export const noticesStore = createLocalStore<Notice>(NOTICES_STORAGE_KEY, INITIAL_NOTICES);
 
