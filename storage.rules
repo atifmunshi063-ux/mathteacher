@@ -1,0 +1,56 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isTeacherOrAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.role == 'teacher' || 
+        request.auth.token.role == 'TEACHER' || 
+        request.auth.token.role == 'admin' || 
+        request.auth.token.role == 'ADMIN'
+      );
+    }
+
+    function isStudentOwner(studentId) {
+      return isAuthenticated() && 
+             request.auth.token.student_id != null && 
+             request.auth.token.student_id != '' && 
+             request.auth.token.student_id == studentId;
+    }
+
+    // Public brand assets and notices
+    match /public/{allPaths=**} {
+      allow read: if true;
+      allow write: if isTeacherOrAdmin();
+    }
+
+    // Student assignment submissions: authenticated user can upload their own submission up to 25MB
+    // Prevents privilege escalation when student_id is null/unassigned
+    match /submissions/{studentId}/{allPaths=**} {
+      allow read: if isTeacherOrAdmin() || isStudentOwner(studentId);
+      allow write: if (isStudentOwner(studentId) || isTeacherOrAdmin()) &&
+                    request.resource.size < 25 * 1024 * 1024;
+    }
+
+    // Study materials & question papers: Teachers can upload, authenticated students can download
+    match /materials/{allPaths=**} {
+      allow read: if isAuthenticated();
+      allow write: if isTeacherOrAdmin() && request.resource.size < 50 * 1024 * 1024;
+    }
+
+    // Doubt attachments
+    match /doubts/{allPaths=**} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && request.resource.size < 15 * 1024 * 1024;
+    }
+
+    // Default deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

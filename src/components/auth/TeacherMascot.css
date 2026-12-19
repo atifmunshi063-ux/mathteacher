@@ -1,0 +1,244 @@
+/* Teacher Mascot Animations & Natural Integration */
+
+/* 1. Dedicated Layer Isolation for Parallax vs Floating vs Breathing */
+.mascot-container {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+}
+
+/* Mouse Tilt Layer (Driven by cursor coordinates) */
+.mascot-tilt-layer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  perspective: 1200px;
+  transform-style: preserve-3d;
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+
+/* Floating Layer (Dedicated CSS sinusoidal float) */
+.mascot-floating-layer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  animation: mascot-float 5s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Subtle Idle / Breathing Movement */
+.mascot-breathing-layer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  animation: mascot-breathe 4.5s ease-in-out infinite;
+  transform-origin: bottom center;
+  will-change: transform;
+}
+
+@keyframes mascot-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-12px);
+  }
+}
+
+@keyframes mascot-breathe {
+  0%, 100% {
+    transform: scale(1) translateY(0);
+  }
+  50% {
+    transform: scale(1.012) translateY(-1px);
+  }
+}
+
+/* Natural Floor Contact Shadow */
+.mascot-shadow {
+  position: absolute;
+  bottom: 0px;
+  width: 65%;
+  height: 20px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.8) 0%, rgba(0, 0, 0, 0.35) 55%, transparent 75%);
+  filter: blur(5px);
+  animation: mascot-shadow 5s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 1;
+}
+
+@keyframes mascot-shadow {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(0.85);
+    opacity: 0.45;
+  }
+}
+
+/* Ambient Backlight Aura */
+.mascot-ambient-aura {
+  position: absolute;
+  top: 15%;
+  left: 10%;
+  right: 10%;
+  bottom: 15%;
+  border-radius: 50%;
+  background: radial-gradient(circle at center, rgba(245, 158, 11, 0.16) 0%, rgba(16, 185, 129, 0.1) 45%, transparent 70%);
+  filter: blur(36px);
+  pointer-events: none;
+  z-index: 0;
+  animation: aura-pulse 6s ease-in-out infinite alternate;
+}
+
+@keyframes aura-pulse {
+  from {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 0.85;
+    transform: scale(1.08);
+  }
+}
+
+/* Speech Bubble Styling with Tail */
+.mascot-speech-bubble {
+  position: relative;
+  background: rgba(10, 17, 34, 0.92);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  box-shadow: 0 16px 40px -10px rgba(0, 0, 0, 0.65), 0 0 25px rgba(245, 158, 11, 0.12);
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.mascot-speech-bubble::after {
+  content: '';
+  position: absolute;
+  bottom: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 9px solid transparent;
+  border-right: 9px solid transparent;
+  border-top: 9px solid rgba(10, 17, 34, 0.92);
+}
+
+/* Typing cursor animation */
+.typing-cursor {
+  display: inline-block;
+  margin-left: 3px;
+  width: 2px;
+  height: 1em;
+  background-color: #f59e0b;
+  vertical-align: text-bottom;
+  animation: cursor-blink 0.8s infinite;
+}
+
+@keyframes cursor-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+/* Interactive Focus Reaction States on the Character Image */
+.mascot-character-img {
+  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), filter 0.45s ease;
+  will-change: transform, filter;
+}
+
+/* When email is focused: Attentive greeting lean */
+.mascot-react-email {
+  transform: translateY(-4px) scale(1.02);
+  filter: drop-shadow(0 15px 35px rgba(16, 185, 129, 0.35)) !important;
+}
+
+/* When password is focused: Respectful privacy stance */
+.mascot-react-password {
+  transform: translateY(-2px) scale(0.99);
+  filter: drop-shadow(0 15px 35px rgba(99, 102, 241, 0.35)) !important;
+}
+
+/* When loading: Calculating pulse */
+.mascot-react-loading {
+  filter: drop-shadow(0 0 35px rgba(245, 158, 11, 0.45)) !important;
+}
+
+/* Reduced Motion State: Disable All Continuous Movement */
+.motion-disabled .mascot-floating-layer,
+.motion-disabled .mascot-breathing-layer,
+.motion-disabled .mascot-shadow,
+.motion-disabled .mascot-ambient-aura,
+.motion-disabled .typing-cursor {
+  animation: none !important;
+  transform: none !important;
+}
+
+.motion-disabled .mascot-tilt-layer {
+  transform: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mascot-floating-layer,
+  .mascot-breathing-layer,
+  .mascot-shadow,
+  .mascot-ambient-aura,
+  .typing-cursor {
+    animation: none !important;
+    transform: none !important;
+  }
+  .mascot-tilt-layer {
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
+/* Ambient Background Movement */
+@keyframes ambient-drift-one {
+  0%, 100% {
+    transform: translate(0px, 0px) scale(1);
+  }
+  50% {
+    transform: translate(32px, -24px) scale(1.08);
+  }
+}
+
+@keyframes ambient-drift-two {
+  0%, 100% {
+    transform: translate(0px, 0px) scale(1);
+  }
+  50% {
+    transform: translate(-28px, 26px) scale(0.92);
+  }
+}
+
+.ambient-drift-one {
+  animation: ambient-drift-one 14s ease-in-out infinite;
+  will-change: transform;
+}
+
+.ambient-drift-two {
+  animation: ambient-drift-two 18s ease-in-out infinite;
+  will-change: transform;
+}
+
+.motion-disabled .ambient-drift-one,
+.motion-disabled .ambient-drift-two {
+  animation: none !important;
+  transform: none !important;
+}

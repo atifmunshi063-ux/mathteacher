@@ -1,0 +1,23 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+!server/.env.example
+server/.env*
+
+# SQLite Databases
+*.sqlite
+*.sqlite*
+database.sqlite*
+
+# Service account & credentials keys
+server/service-account.json
+*service-account*.json
+*.key.json
+google-credentials.json
+credentials.json
+.vercel

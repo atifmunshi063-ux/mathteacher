@@ -1,0 +1,31 @@
+{
+  "name": "MATHEMATICS EXCELLENCE CENTER (MEC)",
+  "short_name": "MEC",
+  "description": "MATHEMATICS EXCELLENCE CENTER (MEC) — Daily class schedules, syllabus tracker, exams, student performance, and tuition fee portal.",
+  "start_url": "/",
+  "id": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#4f46e5",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

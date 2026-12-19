@@ -1,0 +1,55 @@
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        "*.local"
+      ]
+    }
+  ],
+  "hosting": {
+    "public": "dist",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  },
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "phone": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Math Teacher",
+        "supportEmail": "admin@mathteacher.app",
+        "authorizedDomains": [
+          "localhost",
+          "127.0.0.1",
+          "mathteacher.app",
+          "math-teacher-85289.web.app",
+          "math-teacher-85289.firebaseapp.com",
+          "mec-arambag.web.app",
+          "mec-arambag.firebaseapp.com"
+        ]
+      }
+    }
+  }
+}

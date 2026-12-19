@@ -1,0 +1,1695 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  
+  --color-slate-850: #121927;
+  --color-slate-925: #0b111e;
+  --color-slate-950: #070b14;
+
+  --shadow-card: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 1px 2px -1px rgba(0, 0, 0, 0.03);
+  --shadow-card-hover: 0 10px 25px -5px rgba(0, 0, 0, 0.06), 0 8px 10px -6px rgba(0, 0, 0, 0.04);
+  --shadow-elevation: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+}
+
+@layer base {
+  :root {
+    --bg-primary: #ffffff;
+    --bg-surface: #f8fafc;
+    --bg-canvas: #f1f5f9;
+    --border-subtle: rgba(226, 232, 240, 0.8);
+    --border-strong: rgba(203, 213, 225, 0.9);
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-muted: #94a3b8;
+  }
+
+  .dark {
+    --bg-primary: #0b111e;
+    --bg-surface: #121927;
+    --bg-canvas: #070b14;
+    --border-subtle: rgba(30, 41, 59, 0.8);
+    --border-strong: rgba(51, 65, 85, 0.8);
+    --text-primary: #f8fafc;
+    --text-secondary: #cbd5e1;
+    --text-muted: #64748b;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    @apply antialiased text-slate-800 bg-slate-50/80 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  code, pre, kbd {
+    font-family: var(--font-mono);
+  }
+}
+
+/* Mathematical Cartesian Grid Paper Background */
+.math-grid-pattern {
+  background-size: 24px 24px;
+  background-image: 
+    linear-gradient(to right, rgba(99, 102, 241, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(99, 102, 241, 0.05) 1px, transparent 1px);
+}
+
+.dark .math-grid-pattern {
+  background-image: 
+    linear-gradient(to right, rgba(148, 163, 184, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.035) 1px, transparent 1px);
+}
+
+/* Glassmorphism Card Utilities */
+.glass-panel {
+  @apply bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border border-slate-200/80 dark:border-slate-800/80 shadow-xs;
+}
+
+/* Consistent Design System Utility Tokens */
+.mec-card {
+  @apply bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl transition-all duration-200 shadow-xs;
+}
+
+.mec-card-hover {
+  @apply hover:border-indigo-300/80 dark:hover:border-indigo-500/40 hover:shadow-md hover:-translate-y-0.5;
+}
+
+.mec-input {
+  @apply bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 transition-all;
+}
+
+.mec-badge {
+  @apply inline-flex items-center px-2 py-0.5 rounded-md text-xs font-mono font-medium border;
+}
+
+/* Smooth custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  @apply bg-slate-300/80 dark:bg-slate-700/80 rounded-full transition-colors;
+}
+::-webkit-scrollbar-thumb:hover {
+  @apply bg-slate-400 dark:bg-slate-600;
+}
+
+/* Dynamic Accent Colors (Overrides indigo) */
+[data-accent="emerald"] {
+  --color-indigo-50: var(--color-emerald-50);
+  --color-indigo-100: var(--color-emerald-100);
+  --color-indigo-200: var(--color-emerald-200);
+  --color-indigo-300: var(--color-emerald-300);
+  --color-indigo-400: var(--color-emerald-400);
+  --color-indigo-500: var(--color-emerald-500);
+  --color-indigo-600: var(--color-emerald-600);
+  --color-indigo-700: var(--color-emerald-700);
+  --color-indigo-800: var(--color-emerald-800);
+  --color-indigo-900: var(--color-emerald-900);
+  --color-indigo-950: var(--color-emerald-950);
+}
+
+[data-accent="rose"] {
+  --color-indigo-50: var(--color-rose-50);
+  --color-indigo-100: var(--color-rose-100);
+  --color-indigo-200: var(--color-rose-200);
+  --color-indigo-300: var(--color-rose-300);
+  --color-indigo-400: var(--color-rose-400);
+  --color-indigo-500: var(--color-rose-500);
+  --color-indigo-600: var(--color-rose-600);
+  --color-indigo-700: var(--color-rose-700);
+  --color-indigo-800: var(--color-rose-800);
+  --color-indigo-900: var(--color-rose-900);
+  --color-indigo-950: var(--color-rose-950);
+}
+
+[data-accent="amber"] {
+  --color-indigo-50: var(--color-amber-50);
+  --color-indigo-100: var(--color-amber-100);
+  --color-indigo-200: var(--color-amber-200);
+  --color-indigo-300: var(--color-amber-300);
+  --color-indigo-400: var(--color-amber-400);
+  --color-indigo-500: var(--color-amber-500);
+  --color-indigo-600: var(--color-amber-600);
+  --color-indigo-700: var(--color-amber-700);
+  --color-indigo-800: var(--color-amber-800);
+  --color-indigo-900: var(--color-amber-900);
+  --color-indigo-950: var(--color-amber-950);
+}
+
+[data-accent="cyan"] {
+  --color-indigo-50: var(--color-cyan-50);
+  --color-indigo-100: var(--color-cyan-100);
+  --color-indigo-200: var(--color-cyan-200);
+  --color-indigo-300: var(--color-cyan-300);
+  --color-indigo-400: var(--color-cyan-400);
+  --color-indigo-500: var(--color-cyan-500);
+  --color-indigo-600: var(--color-cyan-600);
+  --color-indigo-700: var(--color-cyan-700);
+  --color-indigo-800: var(--color-cyan-800);
+  --color-indigo-900: var(--color-cyan-900);
+  --color-indigo-950: var(--color-cyan-950);
+}
+
+[data-accent="purple"] {
+  --color-indigo-50: var(--color-purple-50);
+  --color-indigo-100: var(--color-purple-100);
+  --color-indigo-200: var(--color-purple-200);
+  --color-indigo-300: var(--color-purple-300);
+  --color-indigo-400: var(--color-purple-400);
+  --color-indigo-500: var(--color-purple-500);
+  --color-indigo-600: var(--color-purple-600);
+  --color-indigo-700: var(--color-purple-700);
+  --color-indigo-800: var(--color-purple-800);
+  --color-indigo-900: var(--color-purple-900);
+  --color-indigo-950: var(--color-purple-950);
+}
+
+/* ============================================================
+   CURATED VISUAL THEMES (DUAL-PERSONA: STUDENT & TEACHER)
+   ============================================================ */
+
+/* 1. Glassmorphism – Translucent, frosted glass-like surfaces */
+[data-visual-theme="glassmorphism"],
+.theme-glassmorphism {
+  --color-indigo-50: #f0f9ff;
+  --color-indigo-100: #e0f2fe;
+  --color-indigo-200: #bae6fd;
+  --color-indigo-300: #7dd3fc;
+  --color-indigo-400: #38bdf8;
+  --color-indigo-500: #0ea5e9;
+  --color-indigo-600: #0284c7;
+  --color-indigo-700: #0369a1;
+  --color-indigo-800: #075985;
+  --color-indigo-900: #0c4a6e;
+  --color-indigo-950: #082f49;
+  --slider-thumb: #0284c7;
+  --slider-track: #e0f2fe;
+  --slider-track-dark: #0c4a6e;
+  --theme-accent: #0284c7;
+}
+
+[data-visual-theme="glassmorphism"] body,
+.theme-glassmorphism body {
+  background-image: radial-gradient(at 0% 0%, rgba(56, 189, 248, 0.16) 0px, transparent 50%),
+                    radial-gradient(at 100% 100%, rgba(99, 102, 241, 0.14) 0px, transparent 50%),
+                    radial-gradient(at 50% 50%, rgba(244, 114, 182, 0.08) 0px, transparent 50%);
+  background-attachment: fixed;
+}
+
+.dark[data-visual-theme="glassmorphism"] body,
+.dark.theme-glassmorphism body {
+  background-image: radial-gradient(at 0% 0%, rgba(14, 165, 233, 0.2) 0px, transparent 50%),
+                    radial-gradient(at 100% 100%, rgba(79, 70, 229, 0.22) 0px, transparent 50%),
+                    radial-gradient(at 50% 50%, rgba(168, 85, 247, 0.12) 0px, transparent 50%);
+  background-attachment: fixed;
+}
+
+[data-visual-theme="glassmorphism"] .student-portal-root,
+.theme-glassmorphism .student-portal-root {
+  background: transparent !important;
+}
+
+[data-visual-theme="glassmorphism"] .student-portal-root .math-grid-pattern,
+.theme-glassmorphism .student-portal-root .math-grid-pattern {
+  background-color: transparent !important;
+}
+
+[data-visual-theme="glassmorphism"] .student-portal-root div[class*="rounded-xl"],
+[data-visual-theme="glassmorphism"] .student-portal-root div[class*="rounded-2xl"],
+[data-visual-theme="glassmorphism"] .student-portal-root div[class*="rounded-3xl"],
+[data-visual-theme="glassmorphism"] .student-portal-root div[class*="bg-white"],
+[data-visual-theme="glassmorphism"] .student-portal-root section,
+[data-visual-theme="glassmorphism"] .mec-card,
+[data-visual-theme="glassmorphism"] .glass-panel,
+[data-visual-theme="glassmorphism"] div[class*="rounded-2xl"][class*="border"],
+[data-visual-theme="glassmorphism"] div[class*="rounded-3xl"][class*="border"],
+[data-visual-theme="glassmorphism"] div[class*="rounded-2xl"][class*="bg-white"],
+[data-visual-theme="glassmorphism"] section[class*="border"][class*="rounded"],
+.theme-glassmorphism .mec-card,
+.theme-glassmorphism .glass-panel {
+  backdrop-filter: blur(20px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
+  background: rgba(255, 255, 255, 0.72) !important;
+  border: 1px solid rgba(255, 255, 255, 0.75) !important;
+  box-shadow: 0 8px 32px 0 rgba(14, 165, 233, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+}
+
+.dark[data-visual-theme="glassmorphism"] .student-portal-root div[class*="rounded-xl"],
+.dark[data-visual-theme="glassmorphism"] .student-portal-root div[class*="rounded-2xl"],
+.dark[data-visual-theme="glassmorphism"] .student-portal-root div[class*="rounded-3xl"],
+.dark[data-visual-theme="glassmorphism"] .student-portal-root div[class*="bg-white"],
+.dark[data-visual-theme="glassmorphism"] .student-portal-root div[class*="dark:bg-slate-900"],
+.dark[data-visual-theme="glassmorphism"] .student-portal-root div[class*="dark:bg-slate-800"],
+.dark[data-visual-theme="glassmorphism"] .student-portal-root section,
+.dark[data-visual-theme="glassmorphism"] .mec-card,
+.dark[data-visual-theme="glassmorphism"] .glass-panel,
+.dark[data-visual-theme="glassmorphism"] div[class*="rounded-2xl"][class*="border"],
+.dark[data-visual-theme="glassmorphism"] div[class*="rounded-3xl"][class*="border"],
+.dark[data-visual-theme="glassmorphism"] div[class*="rounded-2xl"][class*="dark:bg-slate-900"],
+.dark[data-visual-theme="glassmorphism"] section[class*="border"][class*="rounded"],
+.dark.theme-glassmorphism .mec-card,
+.dark.theme-glassmorphism .glass-panel {
+  backdrop-filter: blur(20px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
+  background: rgba(15, 23, 42, 0.68) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.15) !important;
+}
+
+[data-visual-theme="glassmorphism"] header,
+.theme-glassmorphism header {
+  backdrop-filter: blur(20px) !important;
+  -webkit-backdrop-filter: blur(20px) !important;
+  background: rgba(255, 255, 255, 0.75) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.4) !important;
+}
+
+.dark[data-visual-theme="glassmorphism"] header,
+.dark.theme-glassmorphism header {
+  background: rgba(15, 23, 42, 0.75) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1) !important;
+}
+
+[data-visual-theme="glassmorphism"] aside,
+[data-visual-theme="glassmorphism"] .sidebar-surface,
+.theme-glassmorphism aside,
+.theme-glassmorphism .sidebar-surface {
+  backdrop-filter: blur(20px) !important;
+  -webkit-backdrop-filter: blur(20px) !important;
+  background: rgba(255, 255, 255, 0.72) !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.75) !important;
+}
+
+.dark[data-visual-theme="glassmorphism"] aside,
+.dark[data-visual-theme="glassmorphism"] .sidebar-surface,
+.dark.theme-glassmorphism aside,
+.dark.theme-glassmorphism .sidebar-surface {
+  background: rgba(15, 23, 42, 0.75) !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.12) !important;
+}
+
+[data-visual-theme="glassmorphism"] input[type="range"],
+.theme-glassmorphism input[type="range"] {
+  accent-color: #0284c7 !important;
+}
+
+[data-visual-theme="glassmorphism"] input:checked + div[class*="peer-checked:bg-indigo-600"],
+[data-visual-theme="glassmorphism"] div[class*="peer-checked:bg-indigo-600"],
+.theme-glassmorphism input:checked + div[class*="peer-checked:bg-indigo-600"],
+.theme-glassmorphism div[class*="peer-checked:bg-indigo-600"] {
+  background-color: #0284c7 !important;
+}
+
+[data-visual-theme="glassmorphism"] input:not([type="checkbox"]):not([type="radio"]),
+[data-visual-theme="glassmorphism"] select,
+[data-visual-theme="glassmorphism"] textarea,
+[data-visual-theme="glassmorphism"] .mec-input,
+.theme-glassmorphism .mec-input {
+  backdrop-filter: blur(12px) !important;
+  background: rgba(255, 255, 255, 0.6) !important;
+  border: 1px solid rgba(255, 255, 255, 0.5) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.8) !important;
+}
+
+.dark[data-visual-theme="glassmorphism"] input:not([type="checkbox"]):not([type="radio"]),
+.dark[data-visual-theme="glassmorphism"] select,
+.dark[data-visual-theme="glassmorphism"] textarea,
+.dark[data-visual-theme="glassmorphism"] .mec-input,
+.dark.theme-glassmorphism .mec-input {
+  background: rgba(15, 23, 42, 0.6) !important;
+  border: 1px solid rgba(255, 255, 255, 0.15) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.1) !important;
+}
+
+/* 2. Claymorphism – Soft, inflated 3D clay-like shapes */
+[data-visual-theme="claymorphism"],
+.theme-claymorphism {
+  --color-indigo-50: #fff1f2;
+  --color-indigo-100: #ffe4e6;
+  --color-indigo-200: #fecdd3;
+  --color-indigo-300: #fda4af;
+  --color-indigo-400: #fb7185;
+  --color-indigo-500: #f43f5e;
+  --color-indigo-600: #e11d48;
+  --color-indigo-700: #be123c;
+  --color-indigo-800: #9f1239;
+  --color-indigo-900: #881337;
+  --color-indigo-950: #4c0519;
+  --slider-thumb: #f43f5e;
+  --slider-track: #ffe4e6;
+  --slider-track-dark: #4c0519;
+  --theme-accent: #f43f5e;
+}
+
+[data-visual-theme="claymorphism"] aside,
+[data-visual-theme="claymorphism"] .sidebar-surface,
+.theme-claymorphism aside,
+.theme-claymorphism .sidebar-surface {
+  background: rgba(255, 255, 255, 0.95) !important;
+  border-right: 2px solid rgba(255, 255, 255, 0.9) !important;
+  box-shadow: 6px 0 20px rgba(225, 29, 72, 0.05) !important;
+}
+
+.dark[data-visual-theme="claymorphism"] aside,
+.dark[data-visual-theme="claymorphism"] .sidebar-surface,
+.dark.theme-claymorphism aside,
+.dark.theme-claymorphism .sidebar-surface {
+  background: #182030 !important;
+  border-right: 2px solid rgba(255, 255, 255, 0.1) !important;
+}
+
+[data-visual-theme="claymorphism"] header,
+[data-visual-theme="claymorphism"] .top-header-surface,
+.theme-claymorphism header,
+.theme-claymorphism .top-header-surface {
+  background: rgba(255, 255, 255, 0.95) !important;
+  border-bottom: 2px solid rgba(255, 255, 255, 0.9) !important;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.04) !important;
+}
+
+.dark[data-visual-theme="claymorphism"] header,
+.dark[data-visual-theme="claymorphism"] .top-header-surface,
+.dark.theme-claymorphism header,
+.dark.theme-claymorphism .top-header-surface {
+  background: #182030 !important;
+  border-bottom: 2px solid rgba(255, 255, 255, 0.1) !important;
+}
+
+[data-visual-theme="claymorphism"] input[type="range"],
+.theme-claymorphism input[type="range"] {
+  accent-color: #f43f5e !important;
+}
+
+[data-visual-theme="claymorphism"] input:checked + div[class*="peer-checked:bg-indigo-600"],
+[data-visual-theme="claymorphism"] div[class*="peer-checked:bg-indigo-600"],
+.theme-claymorphism input:checked + div[class*="peer-checked:bg-indigo-600"],
+.theme-claymorphism div[class*="peer-checked:bg-indigo-600"] {
+  background-color: #f43f5e !important;
+}
+
+[data-visual-theme="claymorphism"] body,
+.theme-claymorphism body {
+  background-color: #faf5f3 !important;
+}
+
+.dark[data-visual-theme="claymorphism"] body,
+.dark.theme-claymorphism body {
+  background-color: #111622 !important;
+}
+
+[data-visual-theme="claymorphism"] .student-portal-root,
+.theme-claymorphism .student-portal-root {
+  background-color: #faf5f3 !important;
+}
+
+.dark[data-visual-theme="claymorphism"] .student-portal-root,
+.dark.theme-claymorphism .student-portal-root {
+  background-color: #111622 !important;
+}
+
+[data-visual-theme="claymorphism"] .student-portal-root div[class*="rounded-xl"],
+[data-visual-theme="claymorphism"] .student-portal-root div[class*="rounded-2xl"],
+[data-visual-theme="claymorphism"] .student-portal-root div[class*="rounded-3xl"],
+[data-visual-theme="claymorphism"] .student-portal-root div[class*="bg-white"],
+[data-visual-theme="claymorphism"] .student-portal-root section,
+[data-visual-theme="claymorphism"] .mec-card,
+[data-visual-theme="claymorphism"] div[class*="rounded-2xl"][class*="border"],
+[data-visual-theme="claymorphism"] div[class*="rounded-3xl"][class*="border"],
+[data-visual-theme="claymorphism"] div[class*="rounded-2xl"][class*="bg-white"],
+[data-visual-theme="claymorphism"] section[class*="border"][class*="rounded"],
+.theme-claymorphism .mec-card {
+  border-radius: 1.75rem !important;
+  background-color: #ffffff !important;
+  border: 3px solid rgba(255, 255, 255, 0.95) !important;
+  box-shadow: 0 16px 32px -4px rgba(225, 29, 72, 0.08), 
+              0 8px 16px -2px rgba(0, 0, 0, 0.04),
+              inset 0 -6px 12px 0 rgba(0, 0, 0, 0.04),
+              inset 0 6px 14px 0 rgba(255, 255, 255, 0.95) !important;
+  transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) !important;
+}
+
+[data-visual-theme="claymorphism"] .student-portal-root div[class*="rounded-xl"]:hover,
+[data-visual-theme="claymorphism"] .student-portal-root div[class*="rounded-2xl"]:hover,
+[data-visual-theme="claymorphism"] div[class*="rounded-2xl"][class*="border"]:hover,
+[data-visual-theme="claymorphism"] div[class*="rounded-3xl"][class*="border"]:hover,
+[data-visual-theme="claymorphism"] .mec-card:hover,
+.theme-claymorphism .mec-card:hover {
+  transform: translateY(-3px) scale(1.006) !important;
+  box-shadow: 0 24px 44px -4px rgba(225, 29, 72, 0.12),
+              0 12px 20px -2px rgba(0, 0, 0, 0.06),
+              inset 0 -6px 12px 0 rgba(0, 0, 0, 0.04),
+              inset 0 6px 14px 0 rgba(255, 255, 255, 0.95) !important;
+}
+
+.dark[data-visual-theme="claymorphism"] .student-portal-root div[class*="rounded-xl"],
+.dark[data-visual-theme="claymorphism"] .student-portal-root div[class*="rounded-2xl"],
+.dark[data-visual-theme="claymorphism"] .student-portal-root div[class*="rounded-3xl"],
+.dark[data-visual-theme="claymorphism"] .student-portal-root div[class*="bg-white"],
+.dark[data-visual-theme="claymorphism"] .student-portal-root div[class*="dark:bg-slate-900"],
+.dark[data-visual-theme="claymorphism"] .student-portal-root div[class*="dark:bg-slate-800"],
+.dark[data-visual-theme="claymorphism"] .student-portal-root section,
+.dark[data-visual-theme="claymorphism"] .mec-card,
+.dark[data-visual-theme="claymorphism"] div[class*="rounded-2xl"][class*="border"],
+.dark[data-visual-theme="claymorphism"] div[class*="rounded-3xl"][class*="border"],
+.dark[data-visual-theme="claymorphism"] div[class*="rounded-2xl"][class*="dark:bg-slate-900"],
+.dark[data-visual-theme="claymorphism"] section[class*="border"][class*="rounded"],
+.dark.theme-claymorphism .mec-card {
+  background-color: #182030 !important;
+  border: 3px solid rgba(255, 255, 255, 0.1) !important;
+  box-shadow: 0 16px 32px -4px rgba(0, 0, 0, 0.5), 
+              0 8px 16px -2px rgba(0, 0, 0, 0.35),
+              inset 0 -6px 14px 0 rgba(0, 0, 0, 0.45),
+              inset 0 6px 14px 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+[data-visual-theme="claymorphism"] button[class*="rounded-"],
+[data-visual-theme="claymorphism"] .mec-btn,
+.theme-claymorphism .mec-btn {
+  border-radius: 1.25rem !important;
+  border: 2px solid rgba(255, 255, 255, 0.5) !important;
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.08), inset 0 3px 6px rgba(255, 255, 255, 0.6), inset 0 -3px 6px rgba(0, 0, 0, 0.12) !important;
+  transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) !important;
+}
+
+[data-visual-theme="claymorphism"] button[class*="rounded-"]:active,
+[data-visual-theme="claymorphism"] .mec-btn:active {
+  transform: scale(0.96) !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15), inset 0 2px 4px rgba(0, 0, 0, 0.2) !important;
+}
+
+[data-visual-theme="claymorphism"] input:not([type="checkbox"]):not([type="radio"]),
+[data-visual-theme="claymorphism"] select,
+[data-visual-theme="claymorphism"] textarea,
+[data-visual-theme="claymorphism"] .mec-input,
+.theme-claymorphism .mec-input {
+  border-radius: 1rem !important;
+  border: 2px solid rgba(226, 232, 240, 0.9) !important;
+  box-shadow: inset 0 3px 6px rgba(0, 0, 0, 0.05), inset 0 -2px 4px rgba(255, 255, 255, 0.8) !important;
+}
+
+.dark[data-visual-theme="claymorphism"] input:not([type="checkbox"]):not([type="radio"]),
+.dark[data-visual-theme="claymorphism"] select,
+.dark[data-visual-theme="claymorphism"] textarea,
+.dark[data-visual-theme="claymorphism"] .mec-input,
+.dark.theme-claymorphism .mec-input {
+  border-radius: 1rem !important;
+  border: 2px solid rgba(255, 255, 255, 0.1) !important;
+  box-shadow: inset 0 3px 6px rgba(0, 0, 0, 0.4), inset 0 -2px 4px rgba(255, 255, 255, 0.05) !important;
+}
+
+/* 3. Skeuomorphism – UI that mimics real-world physical objects, like a calculator */
+[data-visual-theme="skeuomorphism"],
+.theme-skeuomorphism {
+  --color-indigo-50: #f0fdfa;
+  --color-indigo-100: #ccfbf1;
+  --color-indigo-200: #99f6e4;
+  --color-indigo-300: #5eead4;
+  --color-indigo-400: #2dd4bf;
+  --color-indigo-500: #14b8a6;
+  --color-indigo-600: #0d9488;
+  --color-indigo-700: #0f766e;
+  --color-indigo-800: #115e59;
+  --color-indigo-900: #134e4a;
+  --color-indigo-950: #042f2e;
+  --slider-thumb: #0f766e;
+  --slider-track: #ccfbf1;
+  --slider-track-dark: #134e4a;
+  --theme-accent: #0f766e;
+}
+
+[data-visual-theme="skeuomorphism"] aside,
+[data-visual-theme="skeuomorphism"] .sidebar-surface,
+.theme-skeuomorphism aside,
+.theme-skeuomorphism .sidebar-surface {
+  background: linear-gradient(to bottom, #f1f5f9, #e2e8f0) !important;
+  border-right: 2px solid #cbd5e1 !important;
+  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.8), inset -1px 0 0 rgba(0, 0, 0, 0.15) !important;
+}
+
+.dark[data-visual-theme="skeuomorphism"] aside,
+.dark[data-visual-theme="skeuomorphism"] .sidebar-surface,
+.dark.theme-skeuomorphism aside,
+.dark.theme-skeuomorphism .sidebar-surface {
+  background: linear-gradient(to bottom, #0f172a, #020617) !important;
+  border-right: 2px solid #000000 !important;
+}
+
+[data-visual-theme="skeuomorphism"] header,
+[data-visual-theme="skeuomorphism"] .top-header-surface,
+.theme-skeuomorphism header,
+.theme-skeuomorphism .top-header-surface {
+  background: linear-gradient(to bottom, #f8fafc, #e2e8f0) !important;
+  border-bottom: 2px solid #cbd5e1 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 8px rgba(0, 0, 0, 0.1) !important;
+}
+
+.dark[data-visual-theme="skeuomorphism"] header,
+.dark[data-visual-theme="skeuomorphism"] .top-header-surface,
+.dark.theme-skeuomorphism header,
+.dark.theme-skeuomorphism .top-header-surface {
+  background: linear-gradient(to bottom, #1e293b, #090e17) !important;
+  border-bottom: 2px solid #000000 !important;
+}
+
+[data-visual-theme="skeuomorphism"] input[type="range"],
+.theme-skeuomorphism input[type="range"] {
+  accent-color: #0f766e !important;
+}
+
+[data-visual-theme="skeuomorphism"] input:checked + div[class*="peer-checked:bg-indigo-600"],
+[data-visual-theme="skeuomorphism"] div[class*="peer-checked:bg-indigo-600"],
+.theme-skeuomorphism input:checked + div[class*="peer-checked:bg-indigo-600"],
+.theme-skeuomorphism div[class*="peer-checked:bg-indigo-600"] {
+  background-color: #0f766e !important;
+}
+
+[data-visual-theme="skeuomorphism"] body,
+.theme-skeuomorphism body {
+  background: linear-gradient(135deg, #e2e8f0 0%, #cbd5e1 50%, #94a3b8 100%) !important;
+  background-attachment: fixed;
+}
+
+.dark[data-visual-theme="skeuomorphism"] body,
+.dark.theme-skeuomorphism body {
+  background: linear-gradient(135deg, #0f172a 0%, #090e17 50%, #020617 100%) !important;
+  background-attachment: fixed;
+}
+
+[data-visual-theme="skeuomorphism"] .student-portal-root,
+.theme-skeuomorphism .student-portal-root {
+  background: linear-gradient(135deg, #e2e8f0 0%, #cbd5e1 50%, #94a3b8 100%) !important;
+}
+
+.dark[data-visual-theme="skeuomorphism"] .student-portal-root,
+.dark.theme-skeuomorphism .student-portal-root {
+  background: linear-gradient(135deg, #0f172a 0%, #090e17 50%, #020617 100%) !important;
+}
+
+[data-visual-theme="skeuomorphism"] .student-portal-root div[class*="rounded-xl"],
+[data-visual-theme="skeuomorphism"] .student-portal-root div[class*="rounded-2xl"],
+[data-visual-theme="skeuomorphism"] .student-portal-root div[class*="rounded-3xl"],
+[data-visual-theme="skeuomorphism"] .student-portal-root div[class*="bg-white"],
+[data-visual-theme="skeuomorphism"] .student-portal-root section,
+[data-visual-theme="skeuomorphism"] .mec-card,
+[data-visual-theme="skeuomorphism"] div[class*="rounded-2xl"][class*="border"],
+[data-visual-theme="skeuomorphism"] div[class*="rounded-3xl"][class*="border"],
+[data-visual-theme="skeuomorphism"] div[class*="rounded-2xl"][class*="bg-white"],
+[data-visual-theme="skeuomorphism"] section[class*="border"][class*="rounded"],
+.theme-skeuomorphism .mec-card {
+  background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%) !important;
+  border-top: 2.5px solid #ffffff !important;
+  border-left: 1px solid #cbd5e1 !important;
+  border-right: 1px solid #cbd5e1 !important;
+  border-bottom: 4px solid #94a3b8 !important;
+  border-radius: 0.95rem !important;
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.12),
+              inset 0 1px 0 rgba(255, 255, 255, 0.95),
+              inset 0 -1px 0 rgba(0, 0, 0, 0.05) !important;
+}
+
+.dark[data-visual-theme="skeuomorphism"] .student-portal-root div[class*="rounded-xl"],
+.dark[data-visual-theme="skeuomorphism"] .student-portal-root div[class*="rounded-2xl"],
+.dark[data-visual-theme="skeuomorphism"] .student-portal-root div[class*="rounded-3xl"],
+.dark[data-visual-theme="skeuomorphism"] .student-portal-root div[class*="bg-white"],
+.dark[data-visual-theme="skeuomorphism"] .student-portal-root div[class*="dark:bg-slate-900"],
+.dark[data-visual-theme="skeuomorphism"] .student-portal-root div[class*="dark:bg-slate-800"],
+.dark[data-visual-theme="skeuomorphism"] .student-portal-root section,
+.dark[data-visual-theme="skeuomorphism"] .mec-card,
+.dark[data-visual-theme="skeuomorphism"] div[class*="rounded-2xl"][class*="border"],
+.dark[data-visual-theme="skeuomorphism"] div[class*="rounded-3xl"][class*="border"],
+.dark[data-visual-theme="skeuomorphism"] div[class*="rounded-2xl"][class*="dark:bg-slate-900"],
+.dark[data-visual-theme="skeuomorphism"] section[class*="border"][class*="rounded"],
+.dark.theme-skeuomorphism .mec-card {
+  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%) !important;
+  border-top: 2px solid #334155 !important;
+  border-left: 1px solid #1e293b !important;
+  border-right: 1px solid #1e293b !important;
+  border-bottom: 4px solid #020617 !important;
+  border-radius: 0.95rem !important;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5),
+              inset 0 1px 0 rgba(255, 255, 255, 0.15) !important;
+}
+
+[data-visual-theme="skeuomorphism"] button[class*="bg-indigo-600"],
+[data-visual-theme="skeuomorphism"] button[class*="bg-emerald-600"],
+[data-visual-theme="skeuomorphism"] button[class*="bg-rose-600"],
+[data-visual-theme="skeuomorphism"] .mec-btn,
+.theme-skeuomorphism .mec-btn {
+  border-top: 1.5px solid rgba(255, 255, 255, 0.4) !important;
+  border-bottom: 3px solid rgba(0, 0, 0, 0.35) !important;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.3) !important;
+}
+
+[data-visual-theme="skeuomorphism"] button:active {
+  transform: translateY(2px) !important;
+  border-bottom-width: 1px !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2) !important;
+}
+
+[data-visual-theme="skeuomorphism"] input:not([type="checkbox"]):not([type="radio"]),
+[data-visual-theme="skeuomorphism"] select,
+[data-visual-theme="skeuomorphism"] textarea,
+[data-visual-theme="skeuomorphism"] .mec-input,
+.theme-skeuomorphism .mec-input {
+  background: #f8fafc !important;
+  border-top: 2px solid #94a3b8 !important;
+  border-left: 1px solid #cbd5e1 !important;
+  border-right: 1px solid #cbd5e1 !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.1), 0 1px 0 #ffffff !important;
+}
+
+.dark[data-visual-theme="skeuomorphism"] input:not([type="checkbox"]):not([type="radio"]),
+.dark[data-visual-theme="skeuomorphism"] select,
+.dark[data-visual-theme="skeuomorphism"] textarea,
+.dark[data-visual-theme="skeuomorphism"] .mec-input,
+.dark.theme-skeuomorphism .mec-input {
+  background: #090e17 !important;
+  border-top: 2px solid #020617 !important;
+  border-left: 1px solid #1e293b !important;
+  border-right: 1px solid #1e293b !important;
+  border-bottom: 1px solid #334155 !important;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+/* 4. Neumorphism – Soft, monochromatic surfaces with subtle depth and shadows */
+[data-visual-theme="neumorphism"],
+.theme-neumorphism {
+  --color-indigo-50: #eef2ff;
+  --color-indigo-100: #e0e7ff;
+  --color-indigo-200: #c7d2fe;
+  --color-indigo-300: #a5b4fc;
+  --color-indigo-400: #818cf8;
+  --color-indigo-500: #6366f1;
+  --color-indigo-600: #4f46e5;
+  --color-indigo-700: #4338ca;
+  --color-indigo-800: #3730a3;
+  --color-indigo-900: #312e81;
+  --color-indigo-950: #1e1b4b;
+  --slider-thumb: #6366f1;
+  --slider-track: #c2cbe0;
+  --slider-track-dark: #0b0e14;
+  --theme-accent: #6366f1;
+}
+
+[data-visual-theme="neumorphism"] aside,
+[data-visual-theme="neumorphism"] .sidebar-surface,
+.theme-neumorphism aside,
+.theme-neumorphism .sidebar-surface {
+  background: #e5ebf3 !important;
+  border: none !important;
+  box-shadow: 6px 0 14px #c2cbe0 !important;
+}
+
+.dark[data-visual-theme="neumorphism"] aside,
+.dark[data-visual-theme="neumorphism"] .sidebar-surface,
+.dark.theme-neumorphism aside,
+.dark.theme-neumorphism .sidebar-surface {
+  background: #151a23 !important;
+  border: none !important;
+  box-shadow: 6px 0 16px #0b0e14 !important;
+}
+
+[data-visual-theme="neumorphism"] header,
+[data-visual-theme="neumorphism"] .top-header-surface,
+.theme-neumorphism header,
+.theme-neumorphism .top-header-surface {
+  background: #e5ebf3 !important;
+  border: none !important;
+  box-shadow: 0 6px 14px #c2cbe0 !important;
+}
+
+.dark[data-visual-theme="neumorphism"] header,
+.dark[data-visual-theme="neumorphism"] .top-header-surface,
+.dark.theme-neumorphism header,
+.dark.theme-neumorphism .top-header-surface {
+  background: #151a23 !important;
+  border: none !important;
+  box-shadow: 0 6px 14px #0b0e14 !important;
+}
+
+[data-visual-theme="neumorphism"] input[type="range"],
+.theme-neumorphism input[type="range"] {
+  accent-color: #6366f1 !important;
+}
+
+[data-visual-theme="neumorphism"] input:checked + div[class*="peer-checked:bg-indigo-600"],
+[data-visual-theme="neumorphism"] div[class*="peer-checked:bg-indigo-600"],
+.theme-neumorphism input:checked + div[class*="peer-checked:bg-indigo-600"],
+.theme-neumorphism div[class*="peer-checked:bg-indigo-600"] {
+  background-color: #6366f1 !important;
+}
+
+[data-visual-theme="neumorphism"] body,
+.theme-neumorphism body {
+  background-color: #e5ebf3 !important;
+}
+
+.dark[data-visual-theme="neumorphism"] body,
+.dark.theme-neumorphism body {
+  background-color: #151a23 !important;
+}
+
+[data-visual-theme="neumorphism"] .student-portal-root,
+.theme-neumorphism .student-portal-root {
+  background-color: #e5ebf3 !important;
+}
+
+.dark[data-visual-theme="neumorphism"] .student-portal-root,
+.dark.theme-neumorphism .student-portal-root {
+  background-color: #151a23 !important;
+}
+
+[data-visual-theme="neumorphism"] .student-portal-root div[class*="rounded-xl"],
+[data-visual-theme="neumorphism"] .student-portal-root div[class*="rounded-2xl"],
+[data-visual-theme="neumorphism"] .student-portal-root div[class*="rounded-3xl"],
+[data-visual-theme="neumorphism"] .student-portal-root div[class*="bg-white"],
+[data-visual-theme="neumorphism"] .student-portal-root section,
+[data-visual-theme="neumorphism"] .mec-card,
+[data-visual-theme="neumorphism"] div[class*="rounded-2xl"][class*="border"],
+[data-visual-theme="neumorphism"] div[class*="rounded-3xl"][class*="border"],
+[data-visual-theme="neumorphism"] div[class*="rounded-2xl"][class*="bg-white"],
+[data-visual-theme="neumorphism"] section[class*="border"][class*="rounded"],
+.theme-neumorphism .mec-card {
+  background-color: #e5ebf3 !important;
+  border: none !important;
+  border-radius: 1.35rem !important;
+  box-shadow: 8px 8px 16px #c2cbe0, -8px -8px 16px #ffffff !important;
+}
+
+.dark[data-visual-theme="neumorphism"] .student-portal-root div[class*="rounded-xl"],
+.dark[data-visual-theme="neumorphism"] .student-portal-root div[class*="rounded-2xl"],
+.dark[data-visual-theme="neumorphism"] .student-portal-root div[class*="rounded-3xl"],
+.dark[data-visual-theme="neumorphism"] .student-portal-root div[class*="bg-white"],
+.dark[data-visual-theme="neumorphism"] .student-portal-root div[class*="dark:bg-slate-900"],
+.dark[data-visual-theme="neumorphism"] .student-portal-root div[class*="dark:bg-slate-800"],
+.dark[data-visual-theme="neumorphism"] .student-portal-root section,
+.dark[data-visual-theme="neumorphism"] .mec-card,
+.dark[data-visual-theme="neumorphism"] div[class*="rounded-2xl"][class*="border"],
+.dark[data-visual-theme="neumorphism"] div[class*="rounded-3xl"][class*="border"],
+.dark[data-visual-theme="neumorphism"] div[class*="rounded-2xl"][class*="dark:bg-slate-900"],
+.dark[data-visual-theme="neumorphism"] section[class*="border"][class*="rounded"],
+.dark.theme-neumorphism .mec-card {
+  background-color: #151a23 !important;
+  border: none !important;
+  border-radius: 1.35rem !important;
+  box-shadow: 8px 8px 18px #0b0e14, -8px -8px 18px #1f2632 !important;
+}
+
+[data-visual-theme="neumorphism"] .student-portal-root input:not([type="checkbox"]):not([type="radio"]),
+[data-visual-theme="neumorphism"] .student-portal-root select,
+[data-visual-theme="neumorphism"] .student-portal-root textarea,
+.theme-neumorphism .student-portal-root input:not([type="checkbox"]):not([type="radio"]) {
+  background-color: #e5ebf3 !important;
+  border: none !important;
+  border-radius: 1rem !important;
+  box-shadow: inset 4px 4px 8px #c2cbe0, inset -4px -4px 8px #ffffff !important;
+}
+
+.dark[data-visual-theme="neumorphism"] .student-portal-root input:not([type="checkbox"]):not([type="radio"]),
+.dark[data-visual-theme="neumorphism"] .student-portal-root select,
+.dark[data-visual-theme="neumorphism"] .student-portal-root textarea,
+.dark.theme-neumorphism .student-portal-root input:not([type="checkbox"]):not([type="radio"]) {
+  background-color: #151a23 !important;
+  border: none !important;
+  border-radius: 1rem !important;
+  box-shadow: inset 4px 4px 8px #0b0e14, inset -4px -4px 8px #1f2632 !important;
+}
+
+[data-visual-theme="neumorphism"] button[class*="rounded-"],
+[data-visual-theme="neumorphism"] .mec-btn,
+.theme-neumorphism .mec-btn {
+  box-shadow: 5px 5px 12px #c2cbe0, -5px -5px 12px #ffffff !important;
+  border: none !important;
+}
+
+[data-visual-theme="neumorphism"] button[class*="rounded-"]:active,
+[data-visual-theme="neumorphism"] .mec-btn:active {
+  box-shadow: inset 3px 3px 6px rgba(0, 0, 0, 0.2), inset -3px -3px 6px rgba(255, 255, 255, 0.8) !important;
+}
+
+.dark[data-visual-theme="neumorphism"] button[class*="rounded-"],
+.dark[data-visual-theme="neumorphism"] .mec-btn,
+.dark.theme-neumorphism .mec-btn {
+  box-shadow: 5px 5px 12px #0b0e14, -5px -5px 12px #1f2632 !important;
+  border: none !important;
+}
+
+.dark[data-visual-theme="neumorphism"] button[class*="rounded-"]:active,
+.dark[data-visual-theme="neumorphism"] .mec-btn:active {
+  box-shadow: inset 3px 3px 6px rgba(0, 0, 0, 0.6), inset -3px -3px 6px rgba(255, 255, 255, 0.08) !important;
+}
+
+[data-visual-theme="neumorphism"] input:not([type="checkbox"]):not([type="radio"]),
+[data-visual-theme="neumorphism"] select,
+[data-visual-theme="neumorphism"] textarea,
+[data-visual-theme="neumorphism"] .mec-input,
+.theme-neumorphism .mec-input {
+  background-color: #e5ebf3 !important;
+  border: none !important;
+  border-radius: 1rem !important;
+  box-shadow: inset 4px 4px 8px #c2cbe0, inset -4px -4px 8px #ffffff !important;
+}
+
+.dark[data-visual-theme="neumorphism"] input:not([type="checkbox"]):not([type="radio"]),
+.dark[data-visual-theme="neumorphism"] select,
+.dark[data-visual-theme="neumorphism"] textarea,
+.dark[data-visual-theme="neumorphism"] .mec-input,
+.dark.theme-neumorphism .mec-input {
+  background-color: #151a23 !important;
+  border: none !important;
+  border-radius: 1rem !important;
+  box-shadow: inset 4px 4px 8px #0b0e14, inset -4px -4px 8px #1f2632 !important;
+}
+
+/* ============================================================
+   UNIVERSAL THEME SLIDERS, TOGGLES & PRESENTATION SLIDES
+   ============================================================ */
+
+/* Range Sliders */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"]:focus {
+  outline: none;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background-color: var(--slider-track, #e2e8f0);
+}
+
+.dark input[type="range"]::-webkit-slider-runnable-track {
+  background-color: var(--slider-track-dark, #1e293b);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--slider-thumb, #4f46e5);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  margin-top: -6px;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background-color: var(--slider-track, #e2e8f0);
+}
+
+.dark input[type="range"]::-moz-range-track {
+  background-color: var(--slider-track-dark, #1e293b);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 50%;
+  background: var(--slider-thumb, #4f46e5);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+/* Presentation Slides & Slide Decks */
+.slide-deck,
+.slide,
+[class*="slide-container"],
+[class*="presentation-slide"] {
+  border-radius: 1.25rem;
+  transition: all 0.3s ease;
+}
+
+/* ============================================================
+   5 CURATED STUDY ATMOSPHERE PALETTES
+   ============================================================ */
+
+/* ------------------------------------------------------------
+   1. BLUE GLASS 💙 (Crystalline Sky-Ocean Atmosphere)
+   ------------------------------------------------------------ */
+[data-visual-theme="blue-glass"],
+.theme-blue-glass {
+  --color-indigo-50: #f0f9ff;
+  --color-indigo-100: #e0f2fe;
+  --color-indigo-200: #bae6fd;
+  --color-indigo-300: #7dd3fc;
+  --color-indigo-400: #38bdf8;
+  --color-indigo-500: #0ea5e9;
+  --color-indigo-600: #0284c7;
+  --color-indigo-700: #0369a1;
+  --color-indigo-800: #075985;
+  --color-indigo-900: #0c4a6e;
+  --color-indigo-950: #082f49;
+  --slider-thumb: #0284c7;
+  --slider-track: #e0f2fe;
+  --slider-track-dark: #082f49;
+  --theme-accent: #0284c7;
+}
+
+[data-visual-theme="blue-glass"] body,
+.theme-blue-glass body {
+  background-color: #f0f9ff !important;
+  background-image: 
+    radial-gradient(at 0% 0%, rgba(56, 189, 248, 0.22) 0px, transparent 55%),
+    radial-gradient(at 100% 100%, rgba(2, 132, 199, 0.16) 0px, transparent 55%),
+    radial-gradient(at 50% 50%, rgba(186, 230, 253, 0.3) 0px, transparent 65%) !important;
+  background-attachment: fixed !important;
+}
+
+.dark[data-visual-theme="blue-glass"] body,
+.dark.theme-blue-glass body {
+  background-color: #030d1a !important;
+  background-image: 
+    radial-gradient(at 0% 0%, rgba(2, 132, 199, 0.28) 0px, transparent 60%),
+    radial-gradient(at 100% 100%, rgba(14, 165, 233, 0.2) 0px, transparent 60%),
+    radial-gradient(at 50% 50%, rgba(8, 47, 73, 0.4) 0px, transparent 65%) !important;
+  background-attachment: fixed !important;
+}
+
+[data-visual-theme="blue-glass"] .math-grid-pattern,
+.theme-blue-glass .math-grid-pattern {
+  background-image: 
+    linear-gradient(to right, rgba(2, 132, 199, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(2, 132, 199, 0.07) 1px, transparent 1px) !important;
+}
+
+.dark[data-visual-theme="blue-glass"] .math-grid-pattern,
+.dark.theme-blue-glass .math-grid-pattern {
+  background-image: 
+    linear-gradient(to right, rgba(56, 189, 248, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(56, 189, 248, 0.06) 1px, transparent 1px) !important;
+}
+
+/* Blue Glass - Sidebar & Header */
+[data-visual-theme="blue-glass"] aside,
+[data-visual-theme="blue-glass"] .sidebar-surface,
+.theme-blue-glass aside,
+.theme-blue-glass .sidebar-surface {
+  background: rgba(255, 255, 255, 0.82) !important;
+  backdrop-filter: blur(20px) !important;
+  -webkit-backdrop-filter: blur(20px) !important;
+  border-color: rgba(186, 230, 253, 0.85) !important;
+}
+
+.dark[data-visual-theme="blue-glass"] aside,
+.dark[data-visual-theme="blue-glass"] .sidebar-surface,
+.dark.theme-blue-glass aside,
+.dark.theme-blue-glass .sidebar-surface {
+  background: rgba(7, 21, 43, 0.85) !important;
+  border-color: rgba(14, 165, 233, 0.25) !important;
+}
+
+[data-visual-theme="blue-glass"] header,
+[data-visual-theme="blue-glass"] .top-header-surface,
+.theme-blue-glass header,
+.theme-blue-glass .top-header-surface {
+  background: rgba(255, 255, 255, 0.8) !important;
+  backdrop-filter: blur(20px) !important;
+  -webkit-backdrop-filter: blur(20px) !important;
+  border-color: rgba(186, 230, 253, 0.8) !important;
+}
+
+.dark[data-visual-theme="blue-glass"] header,
+.dark[data-visual-theme="blue-glass"] .top-header-surface,
+.dark.theme-blue-glass header,
+.dark.theme-blue-glass .top-header-surface {
+  background: rgba(7, 21, 43, 0.82) !important;
+  border-color: rgba(14, 165, 233, 0.25) !important;
+}
+
+/* Blue Glass - Cards */
+[data-visual-theme="blue-glass"] .mec-card,
+[data-visual-theme="blue-glass"] .glass-panel,
+[data-visual-theme="blue-glass"] .slide,
+[data-visual-theme="blue-glass"] .student-portal-root div[class*="rounded-2xl"][class*="border"],
+[data-visual-theme="blue-glass"] .student-portal-root div[class*="rounded-xl"][class*="border"],
+.theme-blue-glass .mec-card,
+.theme-blue-glass .glass-panel,
+.theme-blue-glass .slide {
+  background: rgba(255, 255, 255, 0.82) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  border: 1px solid rgba(186, 230, 253, 0.85) !important;
+  box-shadow: 0 8px 32px 0 rgba(2, 132, 199, 0.08) !important;
+}
+
+.dark[data-visual-theme="blue-glass"] .mec-card,
+.dark[data-visual-theme="blue-glass"] .glass-panel,
+.dark[data-visual-theme="blue-glass"] .slide,
+.dark[data-visual-theme="blue-glass"] .student-portal-root div[class*="rounded-2xl"][class*="border"],
+.dark[data-visual-theme="blue-glass"] .student-portal-root div[class*="rounded-xl"][class*="border"],
+.dark.theme-blue-glass .mec-card,
+.dark.theme-blue-glass .glass-panel,
+.dark.theme-blue-glass .slide {
+  background: rgba(7, 21, 43, 0.78) !important;
+  border: 1px solid rgba(14, 165, 233, 0.25) !important;
+  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.45) !important;
+}
+
+/* Blue Glass - Buttons, Toggles & Sliders */
+[data-visual-theme="blue-glass"] button.bg-indigo-600,
+[data-visual-theme="blue-glass"] button.bg-emerald-600,
+[data-visual-theme="blue-glass"] .mec-btn,
+.theme-blue-glass button.bg-indigo-600,
+.theme-blue-glass button.bg-emerald-600,
+.theme-blue-glass .mec-btn {
+  background: linear-gradient(135deg, #0ea5e9, #0284c7) !important;
+  border-color: #0284c7 !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(2, 132, 199, 0.35) !important;
+}
+
+[data-visual-theme="blue-glass"] input[type="range"],
+.theme-blue-glass input[type="range"] {
+  accent-color: #0284c7 !important;
+}
+
+[data-visual-theme="blue-glass"] input:checked + div[class*="peer-checked:bg-indigo-600"],
+[data-visual-theme="blue-glass"] div[class*="peer-checked:bg-indigo-600"],
+[data-visual-theme="blue-glass"] div[class*="peer-checked:bg-emerald-600"],
+.theme-blue-glass input:checked + div[class*="peer-checked:bg-indigo-600"],
+.theme-blue-glass div[class*="peer-checked:bg-indigo-600"] {
+  background-color: #0284c7 !important;
+}
+
+/* ------------------------------------------------------------
+   2. PURPLE AURORA 🟣 (Radiant Violet-Indigo Gradients)
+   ------------------------------------------------------------ */
+[data-visual-theme="purple-aurora"],
+.theme-purple-aurora {
+  --color-indigo-50: #faf5ff;
+  --color-indigo-100: #f3e8ff;
+  --color-indigo-200: #e9d5ff;
+  --color-indigo-300: #d8b4fe;
+  --color-indigo-400: #c084fc;
+  --color-indigo-500: #a855f7;
+  --color-indigo-600: #7c3aed;
+  --color-indigo-700: #6d28d9;
+  --color-indigo-800: #5b21b6;
+  --color-indigo-900: #4c1d95;
+  --color-indigo-950: #2e1065;
+  --slider-thumb: #9333ea;
+  --slider-track: #f3e8ff;
+  --slider-track-dark: #3b0764;
+  --theme-accent: #7c3aed;
+}
+
+[data-visual-theme="purple-aurora"] body,
+.theme-purple-aurora body {
+  background-color: #faf5ff !important;
+  background-image: 
+    radial-gradient(at 0% 0%, rgba(168, 85, 247, 0.22) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(124, 58, 237, 0.18) 0px, transparent 50%),
+    radial-gradient(at 50% 0%, rgba(217, 70, 239, 0.12) 0px, transparent 50%),
+    radial-gradient(at 50% 100%, rgba(192, 132, 252, 0.15) 0px, transparent 50%) !important;
+  background-attachment: fixed !important;
+}
+
+.dark[data-visual-theme="purple-aurora"] body,
+.dark.theme-purple-aurora body {
+  background-color: #090314 !important;
+  background-image: 
+    radial-gradient(at 0% 0%, rgba(124, 58, 237, 0.3) 0px, transparent 60%),
+    radial-gradient(at 100% 100%, rgba(192, 132, 252, 0.22) 0px, transparent 60%),
+    radial-gradient(at 50% 50%, rgba(168, 85, 247, 0.15) 0px, transparent 65%) !important;
+  background-attachment: fixed !important;
+}
+
+[data-visual-theme="purple-aurora"] .math-grid-pattern,
+.theme-purple-aurora .math-grid-pattern {
+  background-image: 
+    linear-gradient(to right, rgba(147, 51, 234, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(147, 51, 234, 0.08) 1px, transparent 1px) !important;
+}
+
+.dark[data-visual-theme="purple-aurora"] .math-grid-pattern,
+.dark.theme-purple-aurora .math-grid-pattern {
+  background-image: 
+    linear-gradient(to right, rgba(192, 132, 252, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(192, 132, 252, 0.06) 1px, transparent 1px) !important;
+}
+
+/* Purple Aurora - Sidebar & Header */
+[data-visual-theme="purple-aurora"] aside,
+[data-visual-theme="purple-aurora"] .sidebar-surface,
+.theme-purple-aurora aside,
+.theme-purple-aurora .sidebar-surface {
+  background: rgba(255, 255, 255, 0.85) !important;
+  backdrop-filter: blur(20px) !important;
+  -webkit-backdrop-filter: blur(20px) !important;
+  border-color: rgba(233, 213, 255, 0.85) !important;
+}
+
+.dark[data-visual-theme="purple-aurora"] aside,
+.dark[data-visual-theme="purple-aurora"] .sidebar-surface,
+.dark.theme-purple-aurora aside,
+.dark.theme-purple-aurora .sidebar-surface {
+  background: rgba(19, 10, 36, 0.88) !important;
+  border-color: rgba(168, 85, 247, 0.3) !important;
+}
+
+[data-visual-theme="purple-aurora"] header,
+[data-visual-theme="purple-aurora"] .top-header-surface,
+.theme-purple-aurora header,
+.theme-purple-aurora .top-header-surface {
+  background: rgba(255, 255, 255, 0.82) !important;
+  backdrop-filter: blur(20px) !important;
+  -webkit-backdrop-filter: blur(20px) !important;
+  border-color: rgba(233, 213, 255, 0.8) !important;
+}
+
+.dark[data-visual-theme="purple-aurora"] header,
+.dark[data-visual-theme="purple-aurora"] .top-header-surface,
+.dark.theme-purple-aurora header,
+.dark.theme-purple-aurora .top-header-surface {
+  background: rgba(19, 10, 36, 0.85) !important;
+  border-color: rgba(168, 85, 247, 0.3) !important;
+}
+
+/* Purple Aurora - Cards */
+[data-visual-theme="purple-aurora"] .mec-card,
+[data-visual-theme="purple-aurora"] .glass-panel,
+[data-visual-theme="purple-aurora"] .slide,
+[data-visual-theme="purple-aurora"] .student-portal-root div[class*="rounded-2xl"][class*="border"],
+[data-visual-theme="purple-aurora"] .student-portal-root div[class*="rounded-xl"][class*="border"],
+.theme-purple-aurora .mec-card,
+.theme-purple-aurora .glass-panel,
+.theme-purple-aurora .slide {
+  background: rgba(255, 255, 255, 0.88) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  border: 1px solid rgba(233, 213, 255, 0.9) !important;
+  box-shadow: 0 8px 30px -4px rgba(124, 58, 237, 0.1) !important;
+}
+
+.dark[data-visual-theme="purple-aurora"] .mec-card,
+.dark[data-visual-theme="purple-aurora"] .glass-panel,
+.dark[data-visual-theme="purple-aurora"] .slide,
+.dark[data-visual-theme="purple-aurora"] .student-portal-root div[class*="rounded-2xl"][class*="border"],
+.dark[data-visual-theme="purple-aurora"] .student-portal-root div[class*="rounded-xl"][class*="border"],
+.dark.theme-purple-aurora .mec-card,
+.dark.theme-purple-aurora .glass-panel,
+.dark.theme-purple-aurora .slide {
+  background: rgba(22, 12, 42, 0.8) !important;
+  border: 1px solid rgba(168, 85, 247, 0.3) !important;
+  box-shadow: 0 8px 30px -4px rgba(0, 0, 0, 0.55), 0 0 20px rgba(124, 58, 237, 0.15) !important;
+}
+
+/* Purple Aurora - Buttons, Toggles & Sliders */
+[data-visual-theme="purple-aurora"] button.bg-indigo-600,
+[data-visual-theme="purple-aurora"] button.bg-emerald-600,
+[data-visual-theme="purple-aurora"] .mec-btn,
+.theme-purple-aurora button.bg-indigo-600,
+.theme-purple-aurora button.bg-emerald-600,
+.theme-purple-aurora .mec-btn {
+  background: linear-gradient(135deg, #9333ea, #7c3aed, #c026d3) !important;
+  border-color: #7c3aed !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 16px rgba(124, 58, 237, 0.35) !important;
+}
+
+[data-visual-theme="purple-aurora"] input[type="range"],
+.theme-purple-aurora input[type="range"] {
+  accent-color: #7c3aed !important;
+}
+
+[data-visual-theme="purple-aurora"] input:checked + div[class*="peer-checked:bg-indigo-600"],
+[data-visual-theme="purple-aurora"] div[class*="peer-checked:bg-indigo-600"],
+[data-visual-theme="purple-aurora"] div[class*="peer-checked:bg-emerald-600"],
+.theme-purple-aurora input:checked + div[class*="peer-checked:bg-indigo-600"],
+.theme-purple-aurora div[class*="peer-checked:bg-indigo-600"] {
+  background-color: #7c3aed !important;
+}
+
+/* ------------------------------------------------------------
+   3. MINIMAL GREEN 🌿 (Botanical Sage & Clean Focus)
+   ------------------------------------------------------------ */
+[data-visual-theme="minimal-green"],
+.theme-minimal-green {
+  --color-indigo-50: #f0fdf4;
+  --color-indigo-100: #dcfce7;
+  --color-indigo-200: #bbf7d0;
+  --color-indigo-300: #86efac;
+  --color-indigo-400: #4ade80;
+  --color-indigo-500: #22c55e;
+  --color-indigo-600: #059669;
+  --color-indigo-700: #047857;
+  --color-indigo-800: #065f46;
+  --color-indigo-900: #064e3b;
+  --color-indigo-950: #022c22;
+  --slider-thumb: #059669;
+  --slider-track: #dcfce7;
+  --slider-track-dark: #064e3b;
+  --theme-accent: #059669;
+}
+
+[data-visual-theme="minimal-green"] body,
+.theme-minimal-green body {
+  background-color: #f0fdf4 !important;
+  background-image: 
+    radial-gradient(at 0% 0%, rgba(16, 185, 129, 0.16) 0px, transparent 55%),
+    radial-gradient(at 100% 100%, rgba(5, 150, 105, 0.14) 0px, transparent 55%),
+    radial-gradient(at 50% 50%, rgba(187, 247, 208, 0.25) 0px, transparent 60%) !important;
+  background-attachment: fixed !important;
+}
+
+.dark[data-visual-theme="minimal-green"] body,
+.dark.theme-minimal-green body {
+  background-color: #02140e !important;
+  background-image: 
+    radial-gradient(at 0% 0%, rgba(5, 150, 105, 0.26) 0px, transparent 60%),
+    radial-gradient(at 100% 100%, rgba(16, 185, 129, 0.16) 0px, transparent 60%),
+    radial-gradient(at 50% 50%, rgba(4, 120, 87, 0.15) 0px, transparent 65%) !important;
+  background-attachment: fixed !important;
+}
+
+[data-visual-theme="minimal-green"] .math-grid-pattern,
+.theme-minimal-green .math-grid-pattern {
+  background-image: 
+    linear-gradient(to right, rgba(5, 150, 105, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(5, 150, 105, 0.07) 1px, transparent 1px) !important;
+}
+
+.dark[data-visual-theme="minimal-green"] .math-grid-pattern,
+.dark.theme-minimal-green .math-grid-pattern {
+  background-image: 
+    linear-gradient(to right, rgba(16, 185, 129, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(16, 185, 129, 0.05) 1px, transparent 1px) !important;
+}
+
+/* Minimal Green - Sidebar & Header */
+[data-visual-theme="minimal-green"] aside,
+[data-visual-theme="minimal-green"] .sidebar-surface,
+.theme-minimal-green aside,
+.theme-minimal-green .sidebar-surface {
+  background: rgba(255, 255, 255, 0.88) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  border-color: rgba(187, 247, 208, 0.85) !important;
+}
+
+.dark[data-visual-theme="minimal-green"] aside,
+.dark[data-visual-theme="minimal-green"] .sidebar-surface,
+.dark.theme-minimal-green aside,
+.dark.theme-minimal-green .sidebar-surface {
+  background: rgba(6, 32, 24, 0.88) !important;
+  border-color: rgba(16, 185, 129, 0.25) !important;
+}
+
+[data-visual-theme="minimal-green"] header,
+[data-visual-theme="minimal-green"] .top-header-surface,
+.theme-minimal-green header,
+.theme-minimal-green .top-header-surface {
+  background: rgba(255, 255, 255, 0.85) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  border-color: rgba(187, 247, 208, 0.8) !important;
+}
+
+.dark[data-visual-theme="minimal-green"] header,
+.dark[data-visual-theme="minimal-green"] .top-header-surface,
+.dark.theme-minimal-green header,
+.dark.theme-minimal-green .top-header-surface {
+  background: rgba(6, 32, 24, 0.85) !important;
+  border-color: rgba(16, 185, 129, 0.25) !important;
+}
+
+/* Minimal Green - Cards */
+[data-visual-theme="minimal-green"] .mec-card,
+[data-visual-theme="minimal-green"] .glass-panel,
+[data-visual-theme="minimal-green"] .slide,
+[data-visual-theme="minimal-green"] .student-portal-root div[class*="rounded-2xl"][class*="border"],
+[data-visual-theme="minimal-green"] .student-portal-root div[class*="rounded-xl"][class*="border"],
+.theme-minimal-green .mec-card,
+.theme-minimal-green .glass-panel,
+.theme-minimal-green .slide {
+  background: rgba(255, 255, 255, 0.9) !important;
+  backdrop-filter: blur(14px) !important;
+  -webkit-backdrop-filter: blur(14px) !important;
+  border: 1px solid rgba(187, 247, 208, 0.9) !important;
+  box-shadow: 0 4px 16px rgba(5, 150, 105, 0.06) !important;
+}
+
+.dark[data-visual-theme="minimal-green"] .mec-card,
+.dark[data-visual-theme="minimal-green"] .glass-panel,
+.dark[data-visual-theme="minimal-green"] .slide,
+.dark[data-visual-theme="minimal-green"] .student-portal-root div[class*="rounded-2xl"][class*="border"],
+.dark[data-visual-theme="minimal-green"] .student-portal-root div[class*="rounded-xl"][class*="border"],
+.dark.theme-minimal-green .mec-card,
+.dark.theme-minimal-green .glass-panel,
+.dark.theme-minimal-green .slide {
+  background: rgba(6, 34, 25, 0.82) !important;
+  border: 1px solid rgba(16, 185, 129, 0.25) !important;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45) !important;
+}
+
+/* Minimal Green - Buttons, Toggles & Sliders */
+[data-visual-theme="minimal-green"] button.bg-indigo-600,
+[data-visual-theme="minimal-green"] button.bg-emerald-600,
+[data-visual-theme="minimal-green"] .mec-btn,
+.theme-minimal-green button.bg-indigo-600,
+.theme-minimal-green button.bg-emerald-600,
+.theme-minimal-green .mec-btn {
+  background: linear-gradient(135deg, #059669, #047857) !important;
+  border-color: #059669 !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(5, 150, 105, 0.3) !important;
+}
+
+[data-visual-theme="minimal-green"] input[type="range"],
+.theme-minimal-green input[type="range"] {
+  accent-color: #059669 !important;
+}
+
+[data-visual-theme="minimal-green"] input:checked + div[class*="peer-checked:bg-indigo-600"],
+[data-visual-theme="minimal-green"] div[class*="peer-checked:bg-indigo-600"],
+[data-visual-theme="minimal-green"] div[class*="peer-checked:bg-emerald-600"],
+.theme-minimal-green input:checked + div[class*="peer-checked:bg-indigo-600"],
+.theme-minimal-green div[class*="peer-checked:bg-indigo-600"] {
+  background-color: #059669 !important;
+}
+
+/* ------------------------------------------------------------
+   4. MIDNIGHT ACADEMIC 🌌 (Deep Nocturnal Obsidian & Gold)
+   ------------------------------------------------------------ */
+[data-visual-theme="midnight-academic"],
+.theme-midnight-academic {
+  --color-indigo-50: #eef2ff;
+  --color-indigo-100: #e0e7ff;
+  --color-indigo-200: #c7d2fe;
+  --color-indigo-300: #a5b4fc;
+  --color-indigo-400: #818cf8;
+  --color-indigo-500: #6366f1;
+  --color-indigo-600: #4f46e5;
+  --color-indigo-700: #4338ca;
+  --color-indigo-800: #3730a3;
+  --color-indigo-900: #312e81;
+  --color-indigo-950: #1e1b4b;
+  --slider-thumb: #6366f1;
+  --slider-track: #e0e7ff;
+  --slider-track-dark: #1e1b4b;
+  --theme-accent: #4f46e5;
+}
+
+[data-visual-theme="midnight-academic"] body,
+.theme-midnight-academic body {
+  background-color: #f1f5f9 !important;
+  background-image: 
+    radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.16) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(245, 158, 11, 0.1) 0px, transparent 50%),
+    radial-gradient(at 50% 50%, rgba(79, 70, 229, 0.08) 0px, transparent 60%) !important;
+  background-attachment: fixed !important;
+}
+
+.dark[data-visual-theme="midnight-academic"] body,
+.dark.theme-midnight-academic body {
+  background-color: #030712 !important;
+  background-image: 
+    radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.28) 0px, transparent 55%),
+    radial-gradient(at 100% 100%, rgba(245, 158, 11, 0.16) 0px, transparent 50%),
+    radial-gradient(at 50% 50%, rgba(67, 56, 202, 0.18) 0px, transparent 60%) !important;
+  background-attachment: fixed !important;
+}
+
+[data-visual-theme="midnight-academic"] .math-grid-pattern,
+.theme-midnight-academic .math-grid-pattern {
+  background-image: 
+    linear-gradient(to right, rgba(99, 102, 241, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(99, 102, 241, 0.08) 1px, transparent 1px) !important;
+}
+
+.dark[data-visual-theme="midnight-academic"] .math-grid-pattern,
+.dark.theme-midnight-academic .math-grid-pattern {
+  background-image: 
+    linear-gradient(to right, rgba(99, 102, 241, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(99, 102, 241, 0.06) 1px, transparent 1px) !important;
+}
+
+/* Midnight Academic - Sidebar & Header */
+[data-visual-theme="midnight-academic"] aside,
+[data-visual-theme="midnight-academic"] .sidebar-surface,
+.theme-midnight-academic aside,
+.theme-midnight-academic .sidebar-surface {
+  background: rgba(255, 255, 255, 0.88) !important;
+  backdrop-filter: blur(20px) !important;
+  -webkit-backdrop-filter: blur(20px) !important;
+  border-color: rgba(199, 210, 254, 0.8) !important;
+}
+
+.dark[data-visual-theme="midnight-academic"] aside,
+.dark[data-visual-theme="midnight-academic"] .sidebar-surface,
+.dark.theme-midnight-academic aside,
+.dark.theme-midnight-academic .sidebar-surface {
+  background: rgba(8, 14, 28, 0.92) !important;
+  border-color: rgba(99, 102, 241, 0.35) !important;
+  box-shadow: 4px 0 24px rgba(0, 0, 0, 0.6) !important;
+}
+
+[data-visual-theme="midnight-academic"] header,
+[data-visual-theme="midnight-academic"] .top-header-surface,
+.theme-midnight-academic header,
+.theme-midnight-academic .top-header-surface {
+  background: rgba(255, 255, 255, 0.88) !important;
+  backdrop-filter: blur(20px) !important;
+  -webkit-backdrop-filter: blur(20px) !important;
+  border-color: rgba(199, 210, 254, 0.8) !important;
+}
+
+.dark[data-visual-theme="midnight-academic"] header,
+.dark[data-visual-theme="midnight-academic"] .top-header-surface,
+.dark.theme-midnight-academic header,
+.dark.theme-midnight-academic .top-header-surface {
+  background: rgba(8, 14, 28, 0.92) !important;
+  border-color: rgba(99, 102, 241, 0.35) !important;
+}
+
+/* Midnight Academic - Cards */
+[data-visual-theme="midnight-academic"] .mec-card,
+[data-visual-theme="midnight-academic"] .glass-panel,
+[data-visual-theme="midnight-academic"] .slide,
+[data-visual-theme="midnight-academic"] .student-portal-root div[class*="rounded-2xl"][class*="border"],
+[data-visual-theme="midnight-academic"] .student-portal-root div[class*="rounded-xl"][class*="border"],
+.theme-midnight-academic .mec-card,
+.theme-midnight-academic .glass-panel,
+.theme-midnight-academic .slide {
+  background: rgba(255, 255, 255, 0.88) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  border: 1px solid rgba(199, 210, 254, 0.8) !important;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08) !important;
+}
+
+.dark[data-visual-theme="midnight-academic"] .mec-card,
+.dark[data-visual-theme="midnight-academic"] .glass-panel,
+.dark[data-visual-theme="midnight-academic"] .slide,
+.dark[data-visual-theme="midnight-academic"] .student-portal-root div[class*="rounded-2xl"][class*="border"],
+.dark[data-visual-theme="midnight-academic"] .student-portal-root div[class*="rounded-xl"][class*="border"],
+.dark.theme-midnight-academic .mec-card,
+.dark.theme-midnight-academic .glass-panel,
+.dark.theme-midnight-academic .slide {
+  background: rgba(11, 18, 36, 0.88) !important;
+  border: 1px solid rgba(99, 102, 241, 0.35) !important;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(245, 158, 11, 0.12) !important;
+}
+
+/* Midnight Academic - Buttons, Toggles & Sliders */
+[data-visual-theme="midnight-academic"] button.bg-indigo-600,
+[data-visual-theme="midnight-academic"] button.bg-emerald-600,
+[data-visual-theme="midnight-academic"] .mec-btn,
+.theme-midnight-academic button.bg-indigo-600,
+.theme-midnight-academic button.bg-emerald-600,
+.theme-midnight-academic .mec-btn {
+  background: linear-gradient(135deg, #4f46e5, #3730a3) !important;
+  border-color: #4f46e5 !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(79, 70, 229, 0.4) !important;
+}
+
+[data-visual-theme="midnight-academic"] input[type="range"],
+.theme-midnight-academic input[type="range"] {
+  accent-color: #6366f1 !important;
+}
+
+[data-visual-theme="midnight-academic"] input:checked + div[class*="peer-checked:bg-indigo-600"],
+[data-visual-theme="midnight-academic"] div[class*="peer-checked:bg-indigo-600"],
+[data-visual-theme="midnight-academic"] div[class*="peer-checked:bg-emerald-600"],
+.theme-midnight-academic input:checked + div[class*="peer-checked:bg-indigo-600"],
+.theme-midnight-academic div[class*="peer-checked:bg-indigo-600"] {
+  background-color: #4f46e5 !important;
+}
+
+/* ------------------------------------------------------------
+   5. PLAYFUL EDUCATION 🧡 (Warm Energetic Amber, Coral & Sky)
+   ------------------------------------------------------------ */
+[data-visual-theme="playful-education"],
+.theme-playful-education {
+  --color-indigo-50: #fff7ed;
+  --color-indigo-100: #ffedd5;
+  --color-indigo-200: #fed7aa;
+  --color-indigo-300: #fdba74;
+  --color-indigo-400: #fb923c;
+  --color-indigo-500: #f97316;
+  --color-indigo-600: #ea580c;
+  --color-indigo-700: #c2410c;
+  --color-indigo-800: #9a3412;
+  --color-indigo-900: #7c2d12;
+  --color-indigo-950: #431407;
+  --slider-thumb: #ea580c;
+  --slider-track: #ffedd5;
+  --slider-track-dark: #7c2d12;
+  --theme-accent: #ea580c;
+}
+
+[data-visual-theme="playful-education"] body,
+.theme-playful-education body {
+  background-color: #fff7ed !important;
+  background-image: 
+    radial-gradient(at 0% 0%, rgba(249, 115, 22, 0.18) 0px, transparent 55%),
+    radial-gradient(at 100% 100%, rgba(244, 63, 94, 0.15) 0px, transparent 55%),
+    radial-gradient(at 50% 50%, rgba(254, 215, 170, 0.25) 0px, transparent 65%) !important;
+  background-attachment: fixed !important;
+}
+
+.dark[data-visual-theme="playful-education"] body,
+.dark.theme-playful-education body {
+  background-color: #170c07 !important;
+  background-image: 
+    radial-gradient(at 0% 0%, rgba(234, 88, 12, 0.28) 0px, transparent 60%),
+    radial-gradient(at 100% 100%, rgba(225, 29, 72, 0.2) 0px, transparent 60%),
+    radial-gradient(at 50% 50%, rgba(194, 65, 12, 0.18) 0px, transparent 65%) !important;
+  background-attachment: fixed !important;
+}
+
+[data-visual-theme="playful-education"] .math-grid-pattern,
+.theme-playful-education .math-grid-pattern {
+  background-image: 
+    linear-gradient(to right, rgba(234, 88, 12, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(234, 88, 12, 0.08) 1px, transparent 1px) !important;
+}
+
+.dark[data-visual-theme="playful-education"] .math-grid-pattern,
+.dark.theme-playful-education .math-grid-pattern {
+  background-image: 
+    linear-gradient(to right, rgba(249, 115, 22, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(249, 115, 22, 0.06) 1px, transparent 1px) !important;
+}
+
+/* Playful Education - Sidebar & Header */
+[data-visual-theme="playful-education"] aside,
+[data-visual-theme="playful-education"] .sidebar-surface,
+.theme-playful-education aside,
+.theme-playful-education .sidebar-surface {
+  background: rgba(255, 255, 255, 0.88) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  border-color: rgba(254, 215, 170, 0.85) !important;
+}
+
+.dark[data-visual-theme="playful-education"] aside,
+.dark[data-visual-theme="playful-education"] .sidebar-surface,
+.dark.theme-playful-education aside,
+.dark.theme-playful-education .sidebar-surface {
+  background: rgba(36, 18, 12, 0.9) !important;
+  border-color: rgba(234, 88, 12, 0.3) !important;
+}
+
+[data-visual-theme="playful-education"] header,
+[data-visual-theme="playful-education"] .top-header-surface,
+.theme-playful-education header,
+.theme-playful-education .top-header-surface {
+  background: rgba(255, 255, 255, 0.85) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  border-color: rgba(254, 215, 170, 0.85) !important;
+}
+
+.dark[data-visual-theme="playful-education"] header,
+.dark[data-visual-theme="playful-education"] .top-header-surface,
+.dark.theme-playful-education header,
+.dark.theme-playful-education .top-header-surface {
+  background: rgba(36, 18, 12, 0.9) !important;
+  border-color: rgba(234, 88, 12, 0.3) !important;
+}
+
+/* Playful Education - Cards */
+[data-visual-theme="playful-education"] .mec-card,
+[data-visual-theme="playful-education"] .glass-panel,
+[data-visual-theme="playful-education"] .slide,
+[data-visual-theme="playful-education"] .student-portal-root div[class*="rounded-2xl"][class*="border"],
+[data-visual-theme="playful-education"] .student-portal-root div[class*="rounded-xl"][class*="border"],
+.theme-playful-education .mec-card,
+.theme-playful-education .glass-panel,
+.theme-playful-education .slide {
+  background: rgba(255, 255, 255, 0.9) !important;
+  backdrop-filter: blur(14px) !important;
+  -webkit-backdrop-filter: blur(14px) !important;
+  border: 1px solid rgba(254, 215, 170, 0.9) !important;
+  border-radius: 1.25rem !important;
+  box-shadow: 0 4px 16px rgba(234, 88, 12, 0.09) !important;
+}
+
+.dark[data-visual-theme="playful-education"] .mec-card,
+.dark[data-visual-theme="playful-education"] .glass-panel,
+.dark[data-visual-theme="playful-education"] .slide,
+.dark[data-visual-theme="playful-education"] .student-portal-root div[class*="rounded-2xl"][class*="border"],
+.dark[data-visual-theme="playful-education"] .student-portal-root div[class*="rounded-xl"][class*="border"],
+.dark.theme-playful-education .mec-card,
+.dark.theme-playful-education .glass-panel,
+.dark.theme-playful-education .slide {
+  background: rgba(38, 19, 13, 0.85) !important;
+  border: 1px solid rgba(234, 88, 12, 0.3) !important;
+  border-radius: 1.25rem !important;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.5) !important;
+}
+
+/* Playful Education - Buttons, Toggles & Sliders */
+[data-visual-theme="playful-education"] button.bg-indigo-600,
+[data-visual-theme="playful-education"] button.bg-emerald-600,
+[data-visual-theme="playful-education"] .mec-btn,
+.theme-playful-education button.bg-indigo-600,
+.theme-playful-education button.bg-emerald-600,
+.theme-playful-education .mec-btn {
+  background: linear-gradient(135deg, #f97316, #ea580c, #e11d48) !important;
+  border-color: #ea580c !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(234, 88, 12, 0.35) !important;
+}
+
+[data-visual-theme="playful-education"] input[type="range"],
+.theme-playful-education input[type="range"] {
+  accent-color: #ea580c !important;
+}
+
+[data-visual-theme="playful-education"] input:checked + div[class*="peer-checked:bg-indigo-600"],
+[data-visual-theme="playful-education"] div[class*="peer-checked:bg-indigo-600"],
+[data-visual-theme="playful-education"] div[class*="peer-checked:bg-emerald-600"],
+.theme-playful-education input:checked + div[class*="peer-checked:bg-indigo-600"],
+.theme-playful-education div[class*="peer-checked:bg-indigo-600"] {
+  background-color: #ea580c !important;
+}

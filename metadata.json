@@ -1,0 +1,7 @@
+{
+  "name": "MathTeacher",
+  "description": "Mathematics Teacher Command Center — Professional workspace for daily class schedules, syllabus progress, student performance, and teaching productivity.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+

@@ -1,0 +1,21 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // =========================================================================
+    // MATHEMATICS EXCELLENCE CENTER - SECURE LEAST-PRIVILEGE SECURITY RULES
+    // =========================================================================
+    // Architecture:
+    // All application database reads and writes are strictly brokered through
+    // the authenticated Express backend API endpoints (server/index.js) utilizing
+    // the Firebase Admin SDK.
+    //
+    // Direct client-side reads and writes to all application collections are completely
+    // blocked, preventing role escalation, data tampering, and client-side privilege leaks.
+    // =========================================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,146 @@
+/* MEC Infinity Lab - Premium 3D & CSS Backdrop Styling */
+
+.infinity-scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse at 50% 45%, rgba(0, 113, 98, 0.18), transparent 50%),
+    radial-gradient(circle at 80% 20%, rgba(245, 158, 11, 0.08), transparent 40%),
+    radial-gradient(circle at 20% 80%, rgba(6, 182, 212, 0.08), transparent 40%),
+    #030712;
+}
+
+.infinity-grid {
+  position: absolute;
+  inset: -50%;
+  opacity: 0.18;
+  background-image:
+    linear-gradient(rgba(16, 185, 129, 0.15) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(16, 185, 129, 0.15) 1px, transparent 1px);
+  background-size: 48px 48px;
+  transform: perspective(700px) rotateX(62deg) scale(1.6);
+  animation: grid-drift 28s linear infinite;
+}
+
+.infinity-orbit {
+  position: absolute;
+  left: 50%;
+  top: 45%;
+  width: min(78vw, 880px);
+  aspect-ratio: 2 / 1;
+  border: 1px solid rgba(16, 185, 129, 0.22);
+  border-radius: 50%;
+  transform: translate(-50%, -50%) rotate(-24deg);
+}
+
+.infinity-orbit-two {
+  width: min(58vw, 680px);
+  border-color: rgba(245, 158, 11, 0.2);
+  transform: translate(-50%, -50%) rotate(48deg);
+  animation: orbit-breathe 8s ease-in-out infinite alternate;
+}
+
+.infinity-symbol {
+  position: absolute;
+  width: min(50vw, 580px);
+  left: 50%;
+  top: 45%;
+  transform: translate(-50%, -50%);
+  opacity: 0.88;
+  filter: drop-shadow(0 0 25px rgba(16, 185, 129, 0.25)) drop-shadow(0 0 45px rgba(245, 158, 11, 0.15));
+  animation: symbol-float 7s ease-in-out infinite;
+}
+
+.infinity-symbol svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.floating-formula {
+  position: absolute;
+  color: rgba(245, 185, 66, 0.85);
+  font: 500 13px Georgia, serif;
+  letter-spacing: 1px;
+  text-shadow: 0 0 16px rgba(16, 185, 129, 0.5), 0 0 4px rgba(245, 158, 11, 0.4);
+  animation: formula-float 6s ease-in-out infinite;
+  backdrop-filter: blur(4px);
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: rgba(3, 7, 18, 0.5);
+  border: 1px solid rgba(245, 158, 11, 0.2);
+  user-select: none;
+}
+
+.infinity-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 20%,
+    rgba(3, 7, 18, 0.75) 100%
+  );
+}
+
+@keyframes symbol-float {
+  0%, 100% {
+    transform: translate(-50%, -50%) rotate(-2deg);
+  }
+  50% {
+    transform: translate(-50%, calc(-50% - 14px)) rotate(2deg);
+  }
+}
+
+@keyframes formula-float {
+  0%, 100% {
+    transform: translateY(0);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translateY(-12px);
+    opacity: 1;
+  }
+}
+
+@keyframes orbit-breathe {
+  from {
+    transform: translate(-50%, -50%) rotate(48deg) scale(0.96);
+    opacity: 0.4;
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(48deg) scale(1.04);
+    opacity: 0.85;
+  }
+}
+
+@keyframes grid-drift {
+  to {
+    background-position: 48px 48px;
+  }
+}
+
+@media (max-width: 640px) {
+  .infinity-symbol {
+    width: 92vw;
+    top: 32%;
+  }
+  .infinity-orbit {
+    width: 105vw;
+    top: 32%;
+  }
+  .floating-formula {
+    font-size: 11px;
+    padding: 2px 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .infinity-scene *,
+  .infinity-scene *::before,
+  .infinity-scene *::after {
+    animation: none !important;
+  }
+}
