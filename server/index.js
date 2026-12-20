@@ -1618,6 +1618,16 @@ app.get('/api/exams/:id/my-session', authenticateToken, async (req, res) => {
   }
 });
 
+// Short 4-second per-exam in-memory cache for GET /api/exams/:id/live-status
+// Always checked strictly AFTER authentication, role check, and canManageExam().
+const LIVE_STATUS_CACHE_TTL_MS = 4000;
+const liveStatusCache = new Map();
+
+function invalidateLiveStatusCache(examId) {
+  if (!examId) return;
+  liveStatusCache.delete(String(examId));
+}
+
 // GET /api/exams/:id/live-status — Ultra-lightweight teacher monitor endpoint
 // Excludes full answers, full activityLog, PDFs, attachments, and binary/base64 payloads.
 app.get('/api/exams/:id/live-status', authenticateToken, authorizeRole('TEACHER', 'ADMIN'), async (req, res) => {
@@ -1630,6 +1640,11 @@ app.get('/api/exams/:id/live-status', authenticateToken, authorizeRole('TEACHER'
     }
 
     const serverNowMs = Date.now();
+    const cached = liveStatusCache.get(String(examId));
+    if (cached && cached.expiresAtMs > serverNowMs) {
+      return res.json(cached.payload);
+    }
+
     const defaultDurationSeconds = (Number(exam.duration) || 60) * 60;
     const rawSessions = await readAllExamSessions(exam, examId);
     const sessions = {};
@@ -1663,8 +1678,7 @@ app.get('/api/exams/:id/live-status', authenticateToken, authorizeRole('TEACHER'
     });
 
     const windowStatus = getServerExamWindowState(exam, serverNowMs);
-
-    return res.json({
+    const payload = {
       serverNowMs,
       exam: {
         id: exam.id,
@@ -1677,7 +1691,14 @@ app.get('/api/exams/:id/live-status', authenticateToken, authorizeRole('TEACHER'
         endMs: windowStatus.endMs,
       },
       sessions,
+    };
+
+    liveStatusCache.set(String(examId), {
+      payload,
+      expiresAtMs: serverNowMs + LIVE_STATUS_CACHE_TTL_MS,
     });
+
+    return res.json(payload);
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
@@ -1975,6 +1996,7 @@ app.post('/api/exams/:id/session/teacher-action', authenticateToken, authorizeRo
     }
 
     const sessions = await readAllExamSessions(exam, examId);
+    invalidateLiveStatusCache(examId);
     return res.json({
       success: true,
       serverNowMs,
@@ -2164,6 +2186,7 @@ app.post('/api/exams/:id/session/start', authenticateToken, async (req, res) => 
     if (result.clearedPin) {
       await clearFirestorePinAttempts(firestore, pinDocId);
     }
+    invalidateLiveStatusCache(examId);
 
     return res.json({
       success: true,
@@ -2315,6 +2338,7 @@ app.post('/api/exams/:id/session/sync', authenticateToken, async (req, res) => {
 
     if (result.notFound) return res.status(404).json({ error: 'Exam not found' });
     if (result.badRequest) return res.status(400).json({ error: result.badRequest });
+    if (!result.conflict) invalidateLiveStatusCache(examId);
 
     return res.json({
       success: !result.conflict,
@@ -2388,6 +2412,7 @@ app.post('/api/exams/:id/session/submit', authenticateToken, async (req, res) =>
     if (result.notFound) return res.status(404).json({ error: 'Exam not found' });
     if (result.notFoundSession) return res.status(404).json({ error: 'Exam session not found' });
     if (result.badRequest) return res.status(400).json({ error: result.badRequest });
+    invalidateLiveStatusCache(examId);
 
     return res.json({
       success: true,
@@ -3149,6 +3174,7 @@ app.post('/api/homework/upload-submission', authenticateToken, authorizeRole('ST
     const {
       assignmentCode = 'HW',
       assignmentTitle = 'Homework',
+      studentId: bodyStudentId,
       studentName = 'Student',
       rollNumber = '',
       fileName = 'submission.pdf',
@@ -3156,15 +3182,28 @@ app.post('/api/homework/upload-submission', authenticateToken, authorizeRole('ST
       mimeType,
     } = req.body;
 
+    // Enforce strict student resource ownership from authenticated JWT (never trust req.body)
+    const authStudentId = String(req.user.student_id || req.user.id);
+    if (isStudent(req)) {
+      if (bodyStudentId && String(bodyStudentId).trim() !== authStudentId) {
+        return res.status(403).json({ error: 'Forbidden: you can only upload submissions for your own student account.' });
+      }
+    }
+
     const validation = validateUploadPayload(fileName, mimeType || 'application/pdf', fileData);
     if (!validation.valid) {
       return res.status(validation.status).json({ error: validation.error });
     }
 
     const safeCode = (assignmentCode || 'HW').replace(/[^a-zA-Z0-9_-]/g, '_');
-    const safeStudent = (studentName || 'Student').replace(/[^a-zA-Z0-9_-]/g, '_');
-    const safeRoll = rollNumber ? `_Roll${rollNumber}` : '';
-    const folderDir = path.join(__dirname, 'uploads', 'homework', safeCode, `${safeStudent}${safeRoll}`);
+    const ownerFolderId = isStudent(req)
+      ? authStudentId.replace(/[^a-zA-Z0-9_-]/g, '_')
+      : String(studentName || 'Student').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const safeStudent = isStudent(req)
+      ? String(req.user.name || authStudentId).replace(/[^a-zA-Z0-9_-]/g, '_')
+      : String(studentName || 'Student').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const safeRoll = rollNumber ? `_Roll${String(rollNumber).replace(/[^a-zA-Z0-9_-]/g, '')}` : '';
+    const folderDir = path.join(__dirname, 'uploads', 'homework', safeCode, `${ownerFolderId}${safeRoll}`);
 
     const result = await saveStudentSubmissionFile({
       folderDir,
@@ -3295,6 +3334,7 @@ app.post('/api/exams/upload-paper', authenticateToken, authorizeRole('TEACHER', 
 app.post('/api/doubts/upload-attachment', authenticateToken, authorizeRole('STUDENT', 'TEACHER', 'ADMIN'), uploadJsonParser, async (req, res) => {
   try {
     const {
+      studentId: bodyStudentId,
       studentName = 'Student',
       doubtTitle = 'Doubt Attachment',
       fileName = 'doubt_attachment.png',
@@ -3302,12 +3342,20 @@ app.post('/api/doubts/upload-attachment', authenticateToken, authorizeRole('STUD
       mimeType,
     } = req.body;
 
+    // Enforce strict student resource ownership from authenticated JWT
+    const authStudentId = String(req.user.student_id || req.user.id);
+    if (isStudent(req) && bodyStudentId && String(bodyStudentId).trim() !== authStudentId) {
+      return res.status(403).json({ error: 'Forbidden: you can only upload attachments for your own student account.' });
+    }
+
     const validation = validateUploadPayload(fileName, mimeType || 'image/png', fileData);
     if (!validation.valid) {
       return res.status(validation.status).json({ error: validation.error });
     }
 
-    const safeStudent = (studentName || 'Student').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const safeStudent = isStudent(req)
+      ? authStudentId.replace(/[^a-zA-Z0-9_-]/g, '_')
+      : String(studentName || 'Student').replace(/[^a-zA-Z0-9_-]/g, '_');
     const folderDir = path.join(__dirname, 'uploads', 'doubts', safeStudent);
 
     const result = await saveDoubtAttachmentFile({

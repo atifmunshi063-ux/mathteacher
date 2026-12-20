@@ -13,6 +13,8 @@ import http from 'http';
 import jwt from 'jsonwebtoken';
 import { spawn } from 'child_process';
 import { getDocById } from './firestoreService.js';
+import adminApp from './firebaseAdmin.js';
+import { assertSafeTestProject } from './testSafetyGuard.js';
 
 const PORT = 3001;
 const HOST = '127.0.0.1';
@@ -101,7 +103,13 @@ function request(method, path, body = null, token = null) {
 async function runTests() {
   await ensureServerRunning();
 
-  console.log('\n======================================================');
+  // Fail-closed safety guard: verifies env vars, service-account project_id, AND initialized Admin SDK projectId
+// No bypass override flag is permitted for synthetic security tests.
+assertSafeTestProject({
+  adminAppProjectId: adminApp?.options?.projectId ?? null,
+});
+
+console.log('\n======================================================');
   console.log('🔒 RUNNING MEC SECURITY AUDIT & RBAC TEST SUITE');
   console.log('======================================================\n');
 
