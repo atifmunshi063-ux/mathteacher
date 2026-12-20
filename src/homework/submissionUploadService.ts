@@ -5,6 +5,7 @@
 
 import { storage } from '../firebase/config';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { compressImageForUpload } from '../utils/imageCompressor';
 
 export interface UploadSubmissionParams {
   assignmentId: string;
@@ -30,6 +31,9 @@ const getApiBaseUrl = (): string => {
   }
   return '';
 };
+
+// Matches server MAX_UPLOAD_BINARY_BYTES (7 MB decoded -> ~9.33 MB base64 inside 10.5mb JSON limit)
+export const MAX_UPLOAD_FILE_BYTES = 7 * 1024 * 1024;
 
 export const formatFileSize = (bytes: number): string => {
   if (bytes === 0) return '0 B';
@@ -61,15 +65,22 @@ export async function uploadHomeworkSubmission({
   const safeRoll = rollNumber ? `_Roll${rollNumber}` : '';
   const nowStr = new Date().toISOString();
 
+  // Compress large photos in the browser before upload (preserves crisp handwritten math)
+  const compressed = await compressImageForUpload(file, {
+    maxDimension: 2000,
+    targetMaxBytes: 1.5 * 1024 * 1024,
+  });
+  const uploadFile = compressed.file instanceof File ? compressed.file : file;
+  const uploadDataUrl = compressed.dataUrl;
+
+  if (uploadFile.size > MAX_UPLOAD_FILE_BYTES) {
+    throw new Error(
+      `File is too large (${formatFileSize(uploadFile.size)}). Maximum allowed size is 7 MB. Please choose a smaller PDF or photo.`
+    );
+  }
+
   // Try 1: Express Server API (Structured Folders)
   try {
-    const base64Data = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
-
     const token = typeof window !== 'undefined'
       ? localStorage.getItem('mathteacher_auth_token') || localStorage.getItem('auth_token')
       : null;
@@ -88,9 +99,9 @@ export async function uploadHomeworkSubmission({
         studentId: studentId || '',
         studentName: cleanStudent,
         rollNumber: rollNumber || '',
-        fileName: file.name,
-        fileData: base64Data,
-        mimeType: file.type,
+        fileName: uploadFile.name,
+        fileData: uploadDataUrl,
+        mimeType: uploadFile.type || file.type,
       }),
     });
 
@@ -98,8 +109,8 @@ export async function uploadHomeworkSubmission({
       const data = await res.json();
       return {
         url: data.url,
-        fileName: data.fileName || file.name,
-        fileSize: formatFileSize(file.size),
+        fileName: data.fileName || uploadFile.name,
+        fileSize: formatFileSize(uploadFile.size),
         uploadedAt: nowStr,
       };
     }
@@ -110,15 +121,15 @@ export async function uploadHomeworkSubmission({
   // Try 2: Firebase Storage Fallback
   if (storage) {
     try {
-      const storagePath = `submissions/${studentId}/${cleanCode}/${Date.now()}_${file.name.replace(/[^a-zA-Z0-9_.-]/g, '_')}`;
+      const storagePath = `submissions/${studentId}/${cleanCode}/${Date.now()}_${uploadFile.name.replace(/[^a-zA-Z0-9_.-]/g, '_')}`;
       const fileRef = ref(storage, storagePath);
-      const snapshot = await uploadBytes(fileRef, file);
+      const snapshot = await uploadBytes(fileRef, uploadFile);
       const downloadUrl = await getDownloadURL(snapshot.ref);
 
       return {
         url: downloadUrl,
-        fileName: file.name,
-        fileSize: formatFileSize(file.size),
+        fileName: uploadFile.name,
+        fileSize: formatFileSize(uploadFile.size),
         uploadedAt: nowStr,
       };
     } catch (fbErr) {
@@ -127,17 +138,10 @@ export async function uploadHomeworkSubmission({
   }
 
   // Try 3: Direct Base64 Data URL fallback (Zero loss guarantee)
-  const localBase64 = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-
   return {
-    url: localBase64,
-    fileName: file.name,
-    fileSize: formatFileSize(file.size),
+    url: uploadDataUrl,
+    fileName: uploadFile.name,
+    fileSize: formatFileSize(uploadFile.size),
     uploadedAt: nowStr,
   };
 }

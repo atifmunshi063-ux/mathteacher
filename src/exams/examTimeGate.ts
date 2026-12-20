@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+export const EXAM_TIMEZONE = 'Asia/Kolkata';
+const IST_OFFSET = '+05:30';
+
 export type ExamWindowState = 'open' | 'before' | 'ended';
 
 export interface ExamWindowStatus {
@@ -14,8 +17,42 @@ export interface ExamWindowStatus {
 }
 
 /**
- * Computes exam start/end window status from scheduledDate (YYYY-MM-DD),
- * scheduledTime (HH:mm), and duration (minutes).
+ * Parses a YYYY-MM-DD date and optional HH:mm time explicitly in Asia/Kolkata (+05:30),
+ * avoiding ambiguous UTC vs local browser Date parsing.
+ */
+export function parseIstDateTimeMs(scheduledDate: string, scheduledTime?: string): number {
+  const datePart = String(scheduledDate).trim();
+  const timePart =
+    scheduledTime && /^\d{1,2}:\d{2}$/.test(scheduledTime.trim())
+      ? scheduledTime.trim().padStart(5, '0')
+      : '00:00';
+  return Date.parse(`${datePart}T${timePart}:00${IST_OFFSET}`);
+}
+
+/**
+ * Formats an ISO timestamp or epoch ms explicitly in Asia/Kolkata timezone.
+ */
+export function formatIstDateTime(
+  value?: string | number | Date,
+  options?: Intl.DateTimeFormatOptions
+): string {
+  if (value === undefined || value === null || value === '') return '—';
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString('en-IN', {
+    timeZone: EXAM_TIMEZONE,
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+    ...options,
+  });
+}
+
+/**
+ * Computes exam start/end window status explicitly in Asia/Kolkata timezone.
  * Returns 'open' if no valid schedule is configured.
  */
 export function getExamWindowStatus(
@@ -28,17 +65,13 @@ export function getExamWindowStatus(
     return { state: 'open', startMs: null, endMs: null, secondsUntilStart: 0, secondsUntilEnd: 0 };
   }
 
-  const timePart = scheduledTime && /^\d{1,2}:\d{2}$/.test(scheduledTime.trim())
-    ? scheduledTime.trim().padStart(5, '0')
-    : '00:00';
-  const startMs = Date.parse(`${scheduledDate}T${timePart}:00`);
-
+  const startMs = parseIstDateTimeMs(scheduledDate, scheduledTime);
   if (!Number.isFinite(startMs)) {
     return { state: 'open', startMs: null, endMs: null, secondsUntilStart: 0, secondsUntilEnd: 0 };
   }
 
-  // If no scheduledTime was set, keep the exam open for the entire scheduled day
-  const durationMs = scheduledTime
+  const hasExplicitTime = Boolean(scheduledTime && /^\d{1,2}:\d{2}$/.test(scheduledTime.trim()));
+  const durationMs = hasExplicitTime
     ? Math.max(1, Number(durationMinutes) || 60) * 60 * 1000
     : 24 * 60 * 60 * 1000;
   const endMs = startMs + durationMs;

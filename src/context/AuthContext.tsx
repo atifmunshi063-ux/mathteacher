@@ -9,6 +9,7 @@ import { AuthUser, UserRole } from '../types';
 import { auth, isFirebaseConfigured, functions } from '../firebase/config';
 import { httpsCallable } from 'firebase/functions';
 import { setActiveTeacherId } from '../utils/teacherScope';
+import { clearApiCache } from '../lib/api';
 import {
   getUserProfile,
   syncUserProfile,
@@ -86,6 +87,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   // Restore session on app boot: Firebase listener or API token fallback
+  const prevUidRef = React.useRef<string | null>(null);
+
   useEffect(() => {
     if (isFirebaseConfigured && auth) {
       const safetyTimer = setTimeout(() => {
@@ -93,6 +96,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }, 2500);
 
       const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+        const nextUid = fbUser?.uid || null;
+        if (prevUidRef.current !== null && prevUidRef.current !== nextUid) {
+          clearApiCache();
+        }
+        prevUidRef.current = nextUid;
         try {
           if (fbUser) {
             const userEmail = fbUser.email?.toLowerCase().trim();
@@ -684,6 +692,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem('mathteacher_parent_name');
     localStorage.removeItem('mathteacher_parent_email');
     setActiveTeacherId(null);
+    clearApiCache();
     localStorage.removeItem('mathteacher_user_id');
     setToken(null);
     setUser(null);

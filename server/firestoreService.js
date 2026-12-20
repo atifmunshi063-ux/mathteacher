@@ -2,13 +2,14 @@ import { db as firestore } from './firebaseAdmin.js';
 import { randomUUID } from 'crypto';
 
 /**
- * Generic query helper for a collection with optional where filters and sorting.
+ * Generic query helper for a collection with optional where filters, sorting, and bounded pagination.
  * @param {string} collection 
  * @param {Array<[string, string, any]>} filters - array of [field, op, value]
  * @param {string} [orderByField]
  * @param {'asc'|'desc'} [orderDirection='desc']
+ * @param {{ limit?: number, startAfterDocId?: string }} [options]
  */
-export async function queryCollection(collection, filters = [], orderByField = null, orderDirection = 'desc') {
+export async function queryCollection(collection, filters = [], orderByField = null, orderDirection = 'desc', options = {}) {
   let baseQuery = firestore.collection(collection);
   for (const [field, op, val] of filters) {
     if (val !== undefined && val !== null) {
@@ -16,16 +17,30 @@ export async function queryCollection(collection, filters = [], orderByField = n
     }
   }
 
+  const maxLimit = options?.limit ? Math.min(Math.max(1, Number(options.limit) || 100), 1000) : null;
+  let startAfterSnap = null;
+  if (options?.startAfterDocId) {
+    const cursorDoc = await firestore.collection(collection).doc(String(options.startAfterDocId)).get();
+    if (cursorDoc.exists) {
+      startAfterSnap = cursorDoc;
+    }
+  }
+
   if (orderByField) {
     try {
-      const snap = await baseQuery.orderBy(orderByField, orderDirection).get();
+      let orderedQuery = baseQuery.orderBy(orderByField, orderDirection);
+      if (startAfterSnap) orderedQuery = orderedQuery.startAfter(startAfterSnap);
+      if (maxLimit) orderedQuery = orderedQuery.limit(maxLimit);
+      const snap = await orderedQuery.get();
       return snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     } catch (err) {
       const isIndexError = err.code === 9 || 
         (err.message && (err.message.includes('requires an index') || err.message.includes('FAILED_PRECONDITION')));
       if (isIndexError) {
         console.warn(`⚠️ Firestore missing composite index for collection "${collection}" (orderBy: ${orderByField} ${orderDirection}). Performing safe in-memory sorting fallback.`);
-        const fallbackSnap = await baseQuery.get();
+        let fallbackQuery = baseQuery;
+        if (maxLimit) fallbackQuery = fallbackQuery.limit(maxLimit);
+        const fallbackSnap = await fallbackQuery.get();
         const results = fallbackSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
         return results.sort((a, b) => {
           const valA = a[orderByField];
@@ -44,6 +59,8 @@ export async function queryCollection(collection, filters = [], orderByField = n
     }
   }
 
+  if (startAfterSnap) baseQuery = baseQuery.startAfter(startAfterSnap);
+  if (maxLimit) baseQuery = baseQuery.limit(maxLimit);
   const snap = await baseQuery.get();
   return snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
 }

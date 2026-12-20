@@ -14,7 +14,7 @@ import {
   SyllabusCoverage,
   StudentExamSession,
   OfflineDisconnectRecord,
-  SelfieSnapshotRecord,
+  ExamActivityEvent,
 } from './types';
 import { createLocalStore } from '../lib/createStore';
 import { api, hasStoredToken } from '../lib/api';
@@ -57,7 +57,6 @@ export async function syncExamsWithBackend(): Promise<QuestionPaperItem[]> {
           questions: Array.isArray(b.questions) ? b.questions : undefined,
           isSafeExamEnabled: b.isSafeExamEnabled !== undefined ? Boolean(b.isSafeExamEnabled) : undefined,
           maxGraceStrikes: b.maxGraceStrikes !== undefined ? Number(b.maxGraceStrikes) : undefined,
-          requirePeriodicSelfie: Boolean(b.requirePeriodicSelfie),
           entryPin: b.entryPin || undefined,
           requiresEntryPin: Boolean(b.requiresEntryPin ?? b.entryPin),
           isQuestionPublished: Boolean(b.isQuestionPublished),
@@ -280,13 +279,15 @@ export interface SessionSyncPayload {
   status?: StudentExamSession['status'];
   lockReason?: string;
   violationCount?: number;
+  tabSwitchCount?: number;
   fullscreenExits?: number;
+  currentQuestion?: number;
   answers?: Record<string, string>;
+  activityEvents?: ExamActivityEvent[];
   sessionToken?: string;
   isOffline?: boolean;
   offlineDisconnect?: OfflineDisconnectRecord;
   multiMonitorDetected?: boolean;
-  selfieSnapshot?: SelfieSnapshotRecord;
 }
 
 export async function startOrResumeStudentExamSession(
@@ -320,11 +321,13 @@ export async function startOrResumeStudentExamSession(
       }
     } catch (err: any) {
       const msg = String(err?.message || '');
-      // Surface authoritative 403/429 gate errors (Invalid PIN, Rate Limit, Not Whitelisted, Time Window) directly
+      // Surface authoritative 403/429 gate errors (Invalid PIN, Rate Limit, Not Whitelisted, Time Window, Inactive) directly
       if (
         msg.toLowerCase().includes('pin') ||
         msg.toLowerCase().includes('too many') ||
         msg.toLowerCase().includes('whitelisted') ||
+        msg.toLowerCase().includes('inactive') ||
+        msg.toLowerCase().includes('suspended') ||
         msg.toLowerCase().includes('not started') ||
         msg.toLowerCase().includes('window')
       ) {
@@ -428,10 +431,10 @@ export async function syncStudentExamSession(
       payload.offlineDisconnect && payload.offlineDisconnect.durationSeconds > 0
         ? [...prevDisconnects, payload.offlineDisconnect].slice(-20)
         : prevDisconnects;
-    const prevSelfies = Array.isArray(existing.selfieSnapshots) ? existing.selfieSnapshots : [];
-    const nextSelfies = payload.selfieSnapshot
-      ? [...prevSelfies, payload.selfieSnapshot].slice(-4)
-      : prevSelfies;
+    const prevLog = Array.isArray(existing.activityLog) ? existing.activityLog : [];
+    const nextLog = Array.isArray(payload.activityEvents)
+      ? [...prevLog, ...payload.activityEvents].slice(-60)
+      : prevLog;
 
     const merged: Partial<StudentExamSession> = {
       status: payload.status || existing.status,
@@ -440,6 +443,12 @@ export async function syncStudentExamSession(
         payload.violationCount !== undefined
           ? Math.max(existing.violationCount || 0, payload.violationCount)
           : existing.violationCount,
+      tabSwitchCount:
+        payload.tabSwitchCount !== undefined
+          ? Math.max(existing.tabSwitchCount || 0, payload.tabSwitchCount)
+          : existing.tabSwitchCount,
+      currentQuestion: payload.currentQuestion ?? existing.currentQuestion,
+      connectionStatus: payload.isOffline ? 'disconnected' : 'connected',
       lastHeartbeatAt: nowIso,
       lastHeartbeatAtMs: nowMs,
       isOffline: payload.isOffline ?? false,
@@ -452,8 +461,9 @@ export async function syncStudentExamSession(
       answers: payload.answers
         ? { ...(existing.answers || {}), ...payload.answers }
         : existing.answers,
-      selfieSnapshots: nextSelfies,
+      activityLog: nextLog,
       lastActiveAt: nowIso,
+      lastActivityAt: nowIso,
     };
     updateStudentExamSessionLocal(examId, studentId, merged);
     return {
@@ -465,13 +475,116 @@ export async function syncStudentExamSession(
   return null;
 }
 
-export function toggleExamPeriodicSelfie(
+export async function submitStudentExamSession(
   examId: string,
-  enabled: boolean
-): QuestionPaperItem | null {
-  return updateExamPaper(examId, {
-    requirePeriodicSelfie: enabled,
-  });
+  studentId: string,
+  answers?: Record<string, string>
+): Promise<ServerSessionResponse | null> {
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  if (hasStoredToken()) {
+    try {
+      const res = await api.post<any>(`/exams/${examId}/session/submit`, {
+        studentId,
+        answers,
+      });
+      if (res && res.session) {
+        updateStudentExamSessionLocal(examId, studentId, res.session);
+        return {
+          session: res.session as StudentExamSession,
+          serverNowMs: Number(res.serverNowMs) || nowMs,
+        };
+      }
+    } catch (err) {
+      console.warn('Could not submit exam session to server:', err);
+    }
+  }
+
+  const existing = getExamById(examId)?.liveSessions?.[studentId];
+  const merged: Partial<StudentExamSession> = {
+    status: 'completed',
+    submittedAt: nowIso,
+    remainingSeconds: 0,
+    remainingTime: 0,
+    connectionStatus: 'connected',
+    isOffline: false,
+    answers: answers ? { ...(existing?.answers || {}), ...answers } : existing?.answers,
+    lastActiveAt: nowIso,
+    lastActivityAt: nowIso,
+  };
+  updateStudentExamSessionLocal(examId, studentId, merged);
+  return { session: { ...(existing || {} as StudentExamSession), ...merged }, serverNowMs: nowMs };
+}
+
+export async function fetchMyExamSession(examId: string): Promise<ServerSessionResponse | null> {
+  if (!hasStoredToken()) return null;
+  try {
+    const res = await api.get<any>(`/exams/${examId}/my-session`);
+    if (res && res.session) {
+      updateStudentExamSessionLocal(examId, res.session.studentId, res.session);
+    }
+    return {
+      session: (res?.session as StudentExamSession) || null,
+      serverNowMs: Number(res?.serverNowMs) || Date.now(),
+    };
+  } catch (err) {
+    console.warn('Could not fetch student exam session:', err);
+    return null;
+  }
+}
+
+export async function fetchExamLiveStatus(examId: string): Promise<{
+  sessions: Record<string, StudentExamSession & { activityCount?: number; offlineDisconnectCount?: number }>;
+  serverNowMs: number;
+} | null> {
+  if (!hasStoredToken()) return null;
+  try {
+    const res = await api.get<any>(`/exams/${examId}/live-status`);
+    if (res?.sessions && typeof res.sessions === 'object') {
+      return {
+        sessions: res.sessions,
+        serverNowMs: Number(res.serverNowMs) || Date.now(),
+      };
+    }
+  } catch (err) {
+    console.warn('Could not fetch lightweight live-status:', err);
+  }
+  return null;
+}
+
+export async function fetchStudentActivityLog(
+  examId: string,
+  studentId: string
+): Promise<ExamActivityEvent[]> {
+  if (!hasStoredToken()) return [];
+  try {
+    const res = await api.get<any>(`/exams/${examId}/sessions/${studentId}/activity`);
+    return Array.isArray(res?.activityLog) ? res.activityLog : [];
+  } catch (err) {
+    console.warn('Could not fetch student activity log:', err);
+    return [];
+  }
+}
+
+export async function fetchExamSessions(examId: string): Promise<{
+  sessions: Record<string, StudentExamSession>;
+  serverNowMs: number;
+} | null> {
+  if (!hasStoredToken()) return null;
+  try {
+    const res = await api.get<any>(`/exams/${examId}/sessions`);
+    if (res?.sessions && typeof res.sessions === 'object') {
+      applyServerLiveSessions(examId, res.sessions);
+      return {
+        sessions: res.sessions as Record<string, StudentExamSession>,
+        serverNowMs: Number(res.serverNowMs) || Date.now(),
+      };
+    }
+  } catch (err) {
+    console.warn('Could not fetch teacher exam sessions:', err);
+  }
+  return null;
 }
 
 export function generateRandomFourDigitPin(): string {
@@ -644,39 +757,89 @@ export function publishExamQuestionPaper(
   });
 }
 
-// ─── Direct Realtime Subscription for Exam Monitor ────────────
+// ─── Narrow Live Subscriptions (Zero Full Exam-List Polling) ───
+export function subscribeToMyExamSession(
+  examId: string,
+  studentId: string,
+  callback: (session: StudentExamSession | null, serverNowMs: number) => void
+): () => void {
+  const initial = getExamById(examId)?.liveSessions?.[studentId] || null;
+  if (initial) callback(initial, Date.now());
+
+  const unsubStore = subscribeToExams(() => {
+    const live = getExamById(examId)?.liveSessions?.[studentId] || null;
+    if (live) callback(live, Date.now());
+  });
+
+  // Narrow single-document poll every 8s (only when tab visible)
+  let inFlight = false;
+  const pollTimer = setInterval(() => {
+    if (inFlight || !hasStoredToken()) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    inFlight = true;
+    fetchMyExamSession(examId)
+      .then((res) => {
+        if (res) callback(res.session, res.serverNowMs);
+      })
+      .finally(() => {
+        inFlight = false;
+      });
+  }, 8000);
+
+  return () => {
+    unsubStore();
+    clearInterval(pollTimer);
+  };
+}
+
+export function subscribeToTeacherExamSessions(
+  examId: string,
+  callback: (sessions: Record<string, StudentExamSession & { activityCount?: number; offlineDisconnectCount?: number }>, serverNowMs: number) => void
+): () => void {
+  const current = getExamById(examId);
+  if (current) callback(current.liveSessions || {}, Date.now());
+
+  // Initial lightweight live-status fetch (no full answers/activityLog/PDFs)
+  if (hasStoredToken()) {
+    fetchExamLiveStatus(examId).then((res) => {
+      if (res) callback(res.sessions, res.serverNowMs);
+    });
+  }
+
+  // Optimized 12-second polling (down from 5s/6s -> 50%+ fewer reads)
+  let inFlight = false;
+  const pollTimer = setInterval(() => {
+    if (inFlight || !hasStoredToken()) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    inFlight = true;
+    fetchExamLiveStatus(examId)
+      .then((res) => {
+        if (res) callback(res.sessions, res.serverNowMs);
+      })
+      .finally(() => {
+        inFlight = false;
+      });
+  }, 12000);
+
+  return () => {
+    clearInterval(pollTimer);
+  };
+}
+
+// Backward-compatible wrapper using narrow store subscription
 export function subscribeToLiveExam(
   examId: string,
   callback: (exam: QuestionPaperItem) => void
 ): () => void {
   const current = getExamById(examId);
-  if (current) {
-    callback(current);
-  }
+  if (current) callback(current);
 
   const unsubStore = subscribeToExams(() => {
     const live = getExamById(examId);
     if (live) callback(live);
   });
 
-  // Lightweight 5-second remote polling so teacher unlocks, +5m extra time,
-  // and student locks sync promptly without waiting for the 12s heartbeat.
-  let inFlight = false;
-  const pollTimer = setInterval(() => {
-    if (inFlight || !hasStoredToken()) return;
-    if (typeof document !== 'undefined' && document.hidden) return;
-    inFlight = true;
-    syncExamsWithBackend()
-      .catch(() => {})
-      .finally(() => {
-        inFlight = false;
-      });
-  }, 5000);
-
-  return () => {
-    unsubStore();
-    clearInterval(pollTimer);
-  };
+  return unsubStore;
 }
 
 // ─── Batch Unlock & Remote Action Engines (Atomic Transactions) ─

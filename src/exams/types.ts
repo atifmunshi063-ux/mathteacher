@@ -46,24 +46,42 @@ export interface OfflineDisconnectRecord {
   durationSeconds: number;
 }
 
-export interface SelfieSnapshotRecord {
-  capturedAt: string;
-  dataUrl: string; // Low-resolution JPEG data URL
+export type ExamActivityEventType =
+  | 'exam_started'
+  | 'answer_saved'
+  | 'question_changed'
+  | 'visibility_changed'
+  | 'disconnected'
+  | 'reconnected'
+  | 'exam_submitted'
+  | 'session_timeout';
+
+export interface ExamActivityEvent {
+  type: ExamActivityEventType;
+  timestamp: string; // ISO-8601 UTC timestamp (displayed in Asia/Kolkata)
+  detail?: string;
 }
 
 export interface StudentExamSession {
+  examId?: string;
   studentId: string;
   studentName: string;
   rollNumber: string;
   status: 'not_started' | 'in_exam' | 'locked' | 'completed';
   startedAt?: string;
   startedAtMs?: number; // Authoritative server timestamp (epoch ms)
+  submittedAt?: string;
   durationSeconds?: number; // Base exam duration in seconds
   extraSeconds?: number; // Extra time granted by teacher
   remainingSeconds: number;
+  remainingTime?: number; // Alias of remainingSeconds for clarity
+  currentQuestion?: number;
+  connectionStatus?: 'connected' | 'disconnected';
   violationCount: number;
+  tabSwitchCount?: number;
   lockReason?: string;
   lastActiveAt: string;
+  lastActivityAt?: string;
 
   // Single-device session lock
   sessionToken?: string;
@@ -86,8 +104,8 @@ export interface StudentExamSession {
   // Synced MCQ answers keyed by canonical question ID
   answers?: Record<string, string>;
 
-  // Periodic selfie snapshots (optional remote/online exams only)
-  selfieSnapshots?: SelfieSnapshotRecord[];
+  // Lightweight privacy-friendly activity log (no camera/selfies)
+  activityLog?: ExamActivityEvent[];
 }
 
 export interface QuestionPaperItem {
@@ -117,7 +135,6 @@ export interface QuestionPaperItem {
   questions?: ExamQuestionItem[]; // Optional structured/MCQ items for per-student shuffling
   isSafeExamEnabled?: boolean;
   maxGraceStrikes?: number; // Defaults to 3; zero-grace instant lock after limit
-  requirePeriodicSelfie?: boolean; // Optional (default false) — remote/online exams only
   entryPin?: string; // Optional 4-digit classroom entry PIN (stripped for students)
   requiresEntryPin?: boolean; // Exposed to students so UI prompts for PIN without leaking it
   whitelistedStudentIds?: string[]; // Student IDs permitted by Sir
