@@ -20,6 +20,9 @@ import {
   WifiOff,
   Monitor,
   Camera,
+  KeyRound,
+  RefreshCw,
+  ShieldCheck,
 } from 'lucide-react';
 import { QuestionPaperItem, StudentExamSession } from '../../exams/types';
 import {
@@ -31,6 +34,8 @@ import {
   toggleStudentWhitelist,
   publishExamQuestionPaper,
   toggleExamPeriodicSelfie,
+  generateRandomFourDigitPin,
+  setExamEntryPin,
   subscribeToLiveExam,
 } from '../../exams/examService';
 import { getAllStudents } from '../../students/service';
@@ -55,6 +60,52 @@ function isSessionOffline(session: StudentExamSession | undefined, nowMs: number
     (session.lastHeartbeatAt ? Date.parse(session.lastHeartbeatAt) : NaN);
   if (!Number.isFinite(hbMs) || hbMs <= 0) return false;
   return nowMs - hbMs > HEARTBEAT_STALE_MS;
+}
+
+function computeStudentRiskBadge(session: StudentExamSession | undefined): {
+  label: 'Clean' | 'Review' | 'High Risk';
+  classes: string;
+  detail: string;
+} {
+  if (!session) {
+    return {
+      label: 'Clean',
+      classes: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300',
+      detail: 'No activity flags recorded.',
+    };
+  }
+  const violations = Number(session.violationCount) || 0;
+  const disconnects = Array.isArray(session.offlineDisconnects) ? session.offlineDisconnects.length : 0;
+  const fullscreenExits = Number(session.fullscreenExits) || 0;
+  const multiMonitor = Boolean(session.multiMonitorDetected);
+
+  const score =
+    violations +
+    (disconnects > 0 ? Math.min(2, disconnects) : 0) +
+    (fullscreenExits > 0 ? 1 : 0) +
+    (multiMonitor ? 2 : 0);
+
+  const detail = `Violations: ${violations} • Fullscreen Exits: ${fullscreenExits} • Offline Drops: ${disconnects} • Multi-Monitor: ${multiMonitor ? 'Yes' : 'No'}`;
+
+  if (score >= 3 || session.lockReason?.toLowerCase().includes('maximum violation')) {
+    return {
+      label: 'High Risk',
+      classes: 'bg-rose-600 text-white',
+      detail,
+    };
+  }
+  if (score >= 1) {
+    return {
+      label: 'Review',
+      classes: 'bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-300',
+      detail,
+    };
+  }
+  return {
+    label: 'Clean',
+    classes: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300',
+    detail,
+  };
 }
 
 function playMonitorAlertChime(kind: 'locked' | 'offline'): void {
@@ -172,6 +223,22 @@ export const LiveExamMonitorModal: React.FC<LiveExamMonitorModalProps> = ({
 
   const handleTogglePeriodicSelfie = () => {
     const updated = toggleExamPeriodicSelfie(exam.id, !exam.requirePeriodicSelfie);
+    if (updated) {
+      setExam(updated);
+      onUpdateExam(updated);
+    }
+  };
+
+  const handleRotateEntryPin = () => {
+    const updated = setExamEntryPin(exam.id, generateRandomFourDigitPin());
+    if (updated) {
+      setExam(updated);
+      onUpdateExam(updated);
+    }
+  };
+
+  const handleClearEntryPin = () => {
+    const updated = setExamEntryPin(exam.id, undefined);
     if (updated) {
       setExam(updated);
       onUpdateExam(updated);
@@ -368,6 +435,43 @@ export const LiveExamMonitorModal: React.FC<LiveExamMonitorModalProps> = ({
               </Button>
             )}
 
+            {/* 4-Digit Classroom Entry PIN Control */}
+            <div className="flex items-center gap-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2 py-1">
+              <KeyRound className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+              {exam.entryPin ? (
+                <>
+                  <span className="font-mono font-black text-xs tracking-widest text-indigo-700 dark:text-indigo-300 px-1">
+                    {exam.entryPin}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleRotateEntryPin}
+                    className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
+                    title="Rotate 4-digit Classroom Entry PIN"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearEntryPin}
+                    className="text-[10px] text-rose-500 hover:text-rose-700 font-bold px-1 cursor-pointer"
+                    title="Disable Entry PIN"
+                  >
+                    Off
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleRotateEntryPin}
+                  className="text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:text-indigo-600 cursor-pointer"
+                  title="Generate a 4-digit Classroom Entry PIN"
+                >
+                  Set PIN
+                </button>
+              )}
+            </div>
+
             {/* Optional Remote Exam Periodic Selfie Snapshot Toggle */}
             <button
               type="button"
@@ -472,6 +576,7 @@ export const LiveExamMonitorModal: React.FC<LiveExamMonitorModalProps> = ({
                       const isOffline = isSessionOffline(session, nowMs);
                       const disconnectCount = session?.offlineDisconnects?.length || 0;
                       const selfies = session?.selfieSnapshots || [];
+                      const riskBadge = computeStudentRiskBadge(session);
 
                       return (
                         <div
@@ -533,6 +638,16 @@ export const LiveExamMonitorModal: React.FC<LiveExamMonitorModalProps> = ({
                               {session && session.violationCount > 0 && (
                                 <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-bold">
                                   {session.violationCount} {session.violationCount === 1 ? 'Strike' : 'Strikes'}
+                                </span>
+                              )}
+
+                              {session && (
+                                <span
+                                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 ${riskBadge.classes}`}
+                                  title={riskBadge.detail}
+                                >
+                                  <ShieldCheck className="w-3 h-3" />
+                                  {riskBadge.label}
                                 </span>
                               )}
 

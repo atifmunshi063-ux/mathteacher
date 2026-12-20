@@ -15,10 +15,12 @@ import {
   FileText,
   AlertCircle,
   ExternalLink,
+  KeyRound,
 } from 'lucide-react';
 import { useStudentContext } from './StudentContext';
 import { useExams } from '../exams/useExams';
 import { QuestionPaperItem } from '../exams/types';
+import { getExamWindowStatus, formatCountdown } from '../exams/examTimeGate';
 import { SafeExamModal } from './SafeExamModal';
 import { Button } from '../components/common/Button';
 import { Badge } from '../components/common/Badge';
@@ -27,20 +29,26 @@ export const StudentExamCenterView: React.FC = () => {
   const { activeStudent } = useStudentContext();
   const { papers } = useExams();
   const [selectedExam, setSelectedExam] = useState<QuestionPaperItem | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   if (!activeStudent) return null;
 
-  // Filter exams for this student's class and batch
+  // Filter exams strictly for this student's batch (or class when no specific batch is set)
   const relevantExams = papers.filter((exam) => {
-    const matchesClass = exam.academicClass.includes(activeStudent.className);
-    const matchesBatch =
-      !exam.targetBatchId ||
-      exam.targetBatchId === 'all' ||
-      exam.targetBatchId === activeStudent.batchId;
-    return matchesClass || matchesBatch;
+    const hasSpecificBatch = Boolean(exam.targetBatchId && exam.targetBatchId !== 'all');
+    if (hasSpecificBatch) {
+      return exam.targetBatchId === activeStudent.batchId;
+    }
+    return exam.academicClass.includes(activeStudent.className);
   });
 
-  const activeExams = relevantExams.filter((e) => e.status === 'published' || e.status === 'draft');
+  // Never show unpublished draft exams to students
+  const activeExams = relevantExams.filter((e) => e.status === 'published');
   const pastExams = relevantExams.filter((e) => e.status === 'completed');
 
   return (
@@ -82,6 +90,17 @@ export const StudentExamCenterView: React.FC = () => {
               const isAllowed = whitelisted.includes(activeStudent.id);
               const session = exam.liveSessions?.[activeStudent.id];
               const isLocked = session?.status === 'locked';
+              const isCompleted = session?.status === 'completed';
+              const hasStartedSession = Boolean(session?.startedAtMs || session?.startedAt);
+              const windowStatus = getExamWindowStatus(
+                exam.scheduledDate,
+                exam.scheduledTime,
+                exam.duration,
+                nowMs
+              );
+              const isBeforeStart = windowStatus.state === 'before' && !hasStartedSession;
+              const isWindowEnded = windowStatus.state === 'ended' && !hasStartedSession;
+              const needsPin = Boolean(exam.requiresEntryPin || exam.entryPin) && !hasStartedSession;
 
               return (
                 <div
@@ -114,8 +133,17 @@ export const StudentExamCenterView: React.FC = () => {
                       </div>
                       <div className="flex items-center gap-1">
                         <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                        <span>{exam.scheduledDate || 'Today'}</span>
+                        <span>
+                          {exam.scheduledDate || 'Today'}
+                          {exam.scheduledTime ? ` • ${exam.scheduledTime}` : ''}
+                        </span>
                       </div>
+                      {needsPin && (
+                        <div className="flex items-center gap-1 text-indigo-600 dark:text-indigo-400 font-semibold">
+                          <KeyRound className="w-3.5 h-3.5" />
+                          <span>4-digit PIN</span>
+                        </div>
+                      )}
                     </div>
 
                     {exam.instructions && (
@@ -126,7 +154,33 @@ export const StudentExamCenterView: React.FC = () => {
                   </div>
 
                   <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                    {isAllowed ? (
+                    {isCompleted ? (
+                      <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900 text-indigo-800 dark:text-indigo-300 text-xs w-full flex items-center justify-center gap-2 font-bold">
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-indigo-600" />
+                        <span>Exam Submitted / Completed</span>
+                      </div>
+                    ) : !isAllowed ? (
+                      <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-800 dark:text-rose-300 text-xs w-full flex items-center gap-2">
+                        <Lock className="w-4 h-4 shrink-0 text-rose-600" />
+                        <span>
+                          Access Restricted: You are not whitelisted for this session. Please ask Sir in class to permit you.
+                        </span>
+                      </div>
+                    ) : isBeforeStart ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="w-full py-2.5 px-4 rounded-xl font-bold text-xs flex items-center justify-center gap-2 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 cursor-not-allowed font-mono"
+                      >
+                        <Clock className="w-4 h-4 text-amber-500" />
+                        <span>Starts in {formatCountdown(windowStatus.secondsUntilStart)}</span>
+                      </button>
+                    ) : isWindowEnded ? (
+                      <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 text-xs w-full flex items-center justify-center gap-2 font-bold">
+                        <Lock className="w-4 h-4 shrink-0" />
+                        <span>Exam Window Closed</span>
+                      </div>
+                    ) : (
                       <button
                         type="button"
                         onClick={() => setSelectedExam(exam)}
@@ -139,13 +193,6 @@ export const StudentExamCenterView: React.FC = () => {
                         <ShieldAlert className="w-4 h-4" />
                         <span>{isLocked ? 'Exam Locked — Tap for Status' : 'Enter Safe Exam Hall'}</span>
                       </button>
-                    ) : (
-                      <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-800 dark:text-rose-300 text-xs w-full flex items-center gap-2">
-                        <Lock className="w-4 h-4 shrink-0 text-rose-600" />
-                        <span>
-                          Access Restricted: You are not whitelisted for this session. Please ask Sir in class to permit you.
-                        </span>
-                      </div>
                     )}
                   </div>
                 </div>

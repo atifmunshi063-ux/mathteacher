@@ -54,7 +54,13 @@ export async function syncExamsWithBackend(): Promise<QuestionPaperItem[]> {
           scheduledTime: b.scheduledTime || '10:00',
           questionFileType: b.questionFileType || undefined,
           questionFileUrl: b.questionFileUrl || undefined,
-          isQuestionPublished: b.isQuestionPublished !== undefined ? b.isQuestionPublished : true,
+          questions: Array.isArray(b.questions) ? b.questions : undefined,
+          isSafeExamEnabled: b.isSafeExamEnabled !== undefined ? Boolean(b.isSafeExamEnabled) : undefined,
+          maxGraceStrikes: b.maxGraceStrikes !== undefined ? Number(b.maxGraceStrikes) : undefined,
+          requirePeriodicSelfie: Boolean(b.requirePeriodicSelfie),
+          entryPin: b.entryPin || undefined,
+          requiresEntryPin: Boolean(b.requiresEntryPin ?? b.entryPin),
+          isQuestionPublished: Boolean(b.isQuestionPublished),
           publishedAt: b.publishedAt || undefined,
           whitelistedStudentIds: b.whitelistedStudentIds || [],
           liveSessions: b.liveSessions || {},
@@ -267,12 +273,15 @@ export interface ServerSessionResponse {
   session: StudentExamSession | null;
   serverNowMs: number;
   conflict?: boolean;
+  error?: string;
 }
 
 export interface SessionSyncPayload {
   status?: StudentExamSession['status'];
   lockReason?: string;
   violationCount?: number;
+  fullscreenExits?: number;
+  answers?: Record<string, string>;
   sessionToken?: string;
   isOffline?: boolean;
   offlineDisconnect?: OfflineDisconnectRecord;
@@ -288,6 +297,7 @@ export async function startOrResumeStudentExamSession(
     sessionToken?: string;
     deviceId?: string;
     multiMonitorDetected?: boolean;
+    entryPin?: string;
   }
 ): Promise<ServerSessionResponse> {
   if (hasStoredToken()) {
@@ -299,6 +309,7 @@ export async function startOrResumeStudentExamSession(
         sessionToken: options?.sessionToken,
         deviceId: options?.deviceId,
         multiMonitorDetected: Boolean(options?.multiMonitorDetected),
+        entryPin: options?.entryPin,
       });
       if (res && res.session) {
         updateStudentExamSessionLocal(examId, student.id, res.session);
@@ -307,7 +318,22 @@ export async function startOrResumeStudentExamSession(
           serverNowMs: Number(res.serverNowMs) || Date.now(),
         };
       }
-    } catch (err) {
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      // Surface authoritative 403/429 gate errors (Invalid PIN, Rate Limit, Not Whitelisted, Time Window) directly
+      if (
+        msg.toLowerCase().includes('pin') ||
+        msg.toLowerCase().includes('too many') ||
+        msg.toLowerCase().includes('whitelisted') ||
+        msg.toLowerCase().includes('not started') ||
+        msg.toLowerCase().includes('window')
+      ) {
+        return {
+          session: null,
+          serverNowMs: Date.now(),
+          error: msg,
+        };
+      }
       console.warn('Could not reach server exam session start endpoint, using local fallback:', err);
     }
   }
@@ -422,6 +448,10 @@ export async function syncStudentExamSession(
       multiMonitorDetected: Boolean(existing.multiMonitorDetected || payload.multiMonitorDetected),
       multiMonitorDetectedAt:
         existing.multiMonitorDetectedAt || (payload.multiMonitorDetected ? nowIso : undefined),
+      fullscreenExits: Math.max(Number(existing.fullscreenExits) || 0, Number(payload.fullscreenExits) || 0),
+      answers: payload.answers
+        ? { ...(existing.answers || {}), ...payload.answers }
+        : existing.answers,
       selfieSnapshots: nextSelfies,
       lastActiveAt: nowIso,
     };
@@ -441,6 +471,21 @@ export function toggleExamPeriodicSelfie(
 ): QuestionPaperItem | null {
   return updateExamPaper(examId, {
     requirePeriodicSelfie: enabled,
+  });
+}
+
+export function generateRandomFourDigitPin(): string {
+  return String(Math.floor(1000 + Math.random() * 9000));
+}
+
+export function setExamEntryPin(
+  examId: string,
+  pin: string | undefined
+): QuestionPaperItem | null {
+  const cleanPin = pin && /^\d{4}$/.test(pin.trim()) ? pin.trim() : undefined;
+  return updateExamPaper(examId, {
+    entryPin: cleanPin,
+    requiresEntryPin: Boolean(cleanPin),
   });
 }
 
@@ -479,90 +524,83 @@ function updateStudentExamSessionLocal(
   );
 }
 
+export interface ProtectedPaperPayload {
+  questionFileUrl?: string;
+  questionFileType?: 'pdf' | 'image';
+  questions?: QuestionPaperItem['questions'];
+}
+
+export async function fetchProtectedExamPaper(examId: string): Promise<ProtectedPaperPayload | null> {
+  if (!hasStoredToken()) return null;
+  try {
+    const res = await api.get<ProtectedPaperPayload>(`/exams/${examId}/paper`);
+    return res || null;
+  } catch (err) {
+    console.warn('Could not fetch protected exam paper:', err);
+    return null;
+  }
+}
+
+function applyServerLiveSessions(examId: string, liveSessions: Record<string, StudentExamSession>): void {
+  examsStore.update((prev) =>
+    prev.map((exam) =>
+      exam.id === examId
+        ? { ...exam, liveSessions, updatedAt: new Date().toISOString() }
+        : exam
+    )
+  );
+}
+
 export function updateStudentExamSession(
   examId: string,
   studentId: string,
   sessionData: Partial<StudentExamSession>
 ): void {
-  let updatedSessionsMap: Record<string, StudentExamSession> | null = null;
+  // Update local store immediately for responsive UI
+  updateStudentExamSessionLocal(examId, studentId, sessionData);
 
-  examsStore.update((prev) =>
-    prev.map((exam) => {
-      if (exam.id !== examId) return exam;
-      const currentSessions = exam.liveSessions || {};
-      const prevSession = currentSessions[studentId] || {
-        studentId,
-        studentName: sessionData.studentName || 'Student',
-        rollNumber: sessionData.rollNumber || '',
-        status: 'not_started' as const,
-        remainingSeconds: (exam.duration || 60) * 60,
-        violationCount: 0,
-        lastActiveAt: new Date().toISOString(),
-      };
-
-      const updatedSession: StudentExamSession = {
-        ...prevSession,
-        ...sessionData,
-        lastActiveAt: new Date().toISOString(),
-      };
-
-      updatedSessionsMap = {
-        ...currentSessions,
-        [studentId]: updatedSession,
-      };
-
-      return {
-        ...exam,
-        liveSessions: updatedSessionsMap,
-        updatedAt: new Date().toISOString(),
-      };
-    })
-  );
-
-  if (updatedSessionsMap) {
-    api.put(`/exams/${examId}`, {
-      liveSessions: updatedSessionsMap,
-      updatedAt: new Date().toISOString(),
-    }).catch((err) => console.warn('Could not sync exam live session to Express API:', err));
-  }
+  // Use transactional per-student sync endpoint instead of overwriting full liveSessions map
+  syncStudentExamSession(examId, studentId, {
+    status: sessionData.status,
+    lockReason: sessionData.lockReason,
+    violationCount: sessionData.violationCount,
+    sessionToken: sessionData.sessionToken,
+    isOffline: sessionData.isOffline,
+    multiMonitorDetected: sessionData.multiMonitorDetected,
+  }).catch((err) => console.warn('Could not sync student exam session:', err));
 }
 
 export function unlockStudentExam(examId: string, studentId: string): void {
-  let updatedSessionsMap: Record<string, StudentExamSession> | null = null;
-
   examsStore.update((prev) =>
     prev.map((exam) => {
       if (exam.id !== examId) return exam;
       const currentSessions = exam.liveSessions || {};
       const s = currentSessions[studentId];
       if (!s) return exam;
-
-      const unlSession: StudentExamSession = {
-        ...s,
-        status: 'in_exam',
-        lockReason: undefined,
-        lastActiveAt: new Date().toISOString(),
-      };
-
-      updatedSessionsMap = {
-        ...currentSessions,
-        [studentId]: unlSession,
-      };
-
       return {
         ...exam,
-        liveSessions: updatedSessionsMap,
+        liveSessions: {
+          ...currentSessions,
+          [studentId]: {
+            ...s,
+            status: 'in_exam',
+            lockReason: undefined,
+            lastActiveAt: new Date().toISOString(),
+          },
+        },
         updatedAt: new Date().toISOString(),
       };
     })
   );
 
-  if (updatedSessionsMap) {
-    api.put(`/exams/${examId}`, {
-      liveSessions: updatedSessionsMap,
-      updatedAt: new Date().toISOString(),
-    }).catch((err) => console.warn('Could not unlock exam in Express API:', err));
-  }
+  api.post<any>(`/exams/${examId}/session/teacher-action`, {
+    action: 'unlock_student',
+    studentId,
+  })
+    .then((res) => {
+      if (res?.liveSessions) applyServerLiveSessions(examId, res.liveSessions);
+    })
+    .catch((err) => console.warn('Could not unlock exam atomically:', err));
 }
 
 export function toggleStudentWhitelist(
@@ -621,46 +659,48 @@ export function subscribeToLiveExam(
     if (live) callback(live);
   });
 
-  return unsubStore;
+  // Lightweight 5-second remote polling so teacher unlocks, +5m extra time,
+  // and student locks sync promptly without waiting for the 12s heartbeat.
+  let inFlight = false;
+  const pollTimer = setInterval(() => {
+    if (inFlight || !hasStoredToken()) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    inFlight = true;
+    syncExamsWithBackend()
+      .catch(() => {})
+      .finally(() => {
+        inFlight = false;
+      });
+  }, 5000);
+
+  return () => {
+    unsubStore();
+    clearInterval(pollTimer);
+  };
 }
 
-// ─── Batch Unlock & Remote Action Engines ──────────────────────
+// ─── Batch Unlock & Remote Action Engines (Atomic Transactions) ─
 export function unlockAllStudents(examId: string): void {
-  let updatedSessionsMap: Record<string, StudentExamSession> | null = null;
-
   examsStore.update((prev) =>
     prev.map((exam) => {
       if (exam.id !== examId) return exam;
       const currentSessions = exam.liveSessions || {};
       const newMap: Record<string, StudentExamSession> = { ...currentSessions };
       const now = new Date().toISOString();
-
       Object.keys(newMap).forEach((stdId) => {
         if (newMap[stdId].status === 'locked') {
-          newMap[stdId] = {
-            ...newMap[stdId],
-            status: 'in_exam',
-            lockReason: undefined,
-            lastActiveAt: now,
-          };
+          newMap[stdId] = { ...newMap[stdId], status: 'in_exam', lockReason: undefined, lastActiveAt: now };
         }
       });
-
-      updatedSessionsMap = newMap;
-      return {
-        ...exam,
-        liveSessions: newMap,
-        updatedAt: now,
-      };
+      return { ...exam, liveSessions: newMap, updatedAt: now };
     })
   );
 
-  if (updatedSessionsMap) {
-    api.put(`/exams/${examId}`, {
-      liveSessions: updatedSessionsMap,
-      updatedAt: new Date().toISOString(),
-    }).catch((err) => console.warn('Could not unlock all students in Express API:', err));
-  }
+  api.post<any>(`/exams/${examId}/session/teacher-action`, { action: 'unlock_all' })
+    .then((res) => {
+      if (res?.liveSessions) applyServerLiveSessions(examId, res.liveSessions);
+    })
+    .catch((err) => console.warn('Could not unlock all students atomically:', err));
 }
 
 export function addStudentExtraTime(
@@ -668,57 +708,50 @@ export function addStudentExtraTime(
   studentId: string,
   extraMinutes: number
 ): void {
-  let updatedSessionsMap: Record<string, StudentExamSession> | null = null;
   const extraSeconds = extraMinutes * 60;
-
   examsStore.update((prev) =>
     prev.map((exam) => {
       if (exam.id !== examId) return exam;
       const currentSessions = exam.liveSessions || {};
       const s = currentSessions[studentId];
       if (!s) return exam;
-
       const newRemaining = Math.max(0, s.remainingSeconds + extraSeconds);
-      const updatedSession: StudentExamSession = {
-        ...s,
-        remainingSeconds: newRemaining,
-        extraSeconds: (Number(s.extraSeconds) || 0) + extraSeconds,
-        status: s.status === 'completed' && newRemaining > 0 ? 'in_exam' : s.status,
-        lastActiveAt: new Date().toISOString(),
-      };
-
-      updatedSessionsMap = {
-        ...currentSessions,
-        [studentId]: updatedSession,
-      };
-
       return {
         ...exam,
-        liveSessions: updatedSessionsMap,
+        liveSessions: {
+          ...currentSessions,
+          [studentId]: {
+            ...s,
+            remainingSeconds: newRemaining,
+            extraSeconds: (Number(s.extraSeconds) || 0) + extraSeconds,
+            status: s.status === 'completed' && newRemaining > 0 ? 'in_exam' : s.status,
+            lastActiveAt: new Date().toISOString(),
+          },
+        },
         updatedAt: new Date().toISOString(),
       };
     })
   );
 
-  if (updatedSessionsMap) {
-    api.put(`/exams/${examId}`, {
-      liveSessions: updatedSessionsMap,
-      updatedAt: new Date().toISOString(),
-    }).catch((err) => console.warn('Could not add extra time in Express API:', err));
-  }
+  api.post<any>(`/exams/${examId}/session/teacher-action`, {
+    action: 'add_extra_time',
+    studentId,
+    extraMinutes,
+  })
+    .then((res) => {
+      if (res?.liveSessions) applyServerLiveSessions(examId, res.liveSessions);
+    })
+    .catch((err) => console.warn('Could not add extra time atomically:', err));
 }
 
 export function addBatchExtraTime(examId: string, extraMinutes: number): void {
-  let updatedSessionsMap: Record<string, StudentExamSession> | null = null;
   const extraSeconds = extraMinutes * 60;
-
   examsStore.update((prev) =>
     prev.map((exam) => {
       if (exam.id !== examId) return exam;
       const currentSessions = exam.liveSessions || {};
       const newMap: Record<string, StudentExamSession> = { ...currentSessions };
       const now = new Date().toISOString();
-
       Object.keys(newMap).forEach((stdId) => {
         const s = newMap[stdId];
         if (s.status === 'in_exam' || s.status === 'locked') {
@@ -730,58 +763,49 @@ export function addBatchExtraTime(examId: string, extraMinutes: number): void {
           };
         }
       });
-
-      updatedSessionsMap = newMap;
-      return {
-        ...exam,
-        liveSessions: newMap,
-        updatedAt: now,
-      };
+      return { ...exam, liveSessions: newMap, updatedAt: now };
     })
   );
 
-  if (updatedSessionsMap) {
-    api.put(`/exams/${examId}`, {
-      liveSessions: updatedSessionsMap,
-      updatedAt: new Date().toISOString(),
-    }).catch((err) => console.warn('Could not add batch extra time in Express API:', err));
-  }
+  api.post<any>(`/exams/${examId}/session/teacher-action`, {
+    action: 'add_batch_extra_time',
+    extraMinutes,
+  })
+    .then((res) => {
+      if (res?.liveSessions) applyServerLiveSessions(examId, res.liveSessions);
+    })
+    .catch((err) => console.warn('Could not add batch extra time atomically:', err));
 }
 
 export function forceCompleteStudentExam(examId: string, studentId: string): void {
-  let updatedSessionsMap: Record<string, StudentExamSession> | null = null;
-
   examsStore.update((prev) =>
     prev.map((exam) => {
       if (exam.id !== examId) return exam;
       const currentSessions = exam.liveSessions || {};
       const s = currentSessions[studentId];
       if (!s) return exam;
-
-      const compSession: StudentExamSession = {
-        ...s,
-        status: 'completed',
-        remainingSeconds: 0,
-        lastActiveAt: new Date().toISOString(),
-      };
-
-      updatedSessionsMap = {
-        ...currentSessions,
-        [studentId]: compSession,
-      };
-
       return {
         ...exam,
-        liveSessions: updatedSessionsMap,
+        liveSessions: {
+          ...currentSessions,
+          [studentId]: {
+            ...s,
+            status: 'completed',
+            remainingSeconds: 0,
+            lastActiveAt: new Date().toISOString(),
+          },
+        },
         updatedAt: new Date().toISOString(),
       };
     })
   );
 
-  if (updatedSessionsMap) {
-    api.put(`/exams/${examId}`, {
-      liveSessions: updatedSessionsMap,
-      updatedAt: new Date().toISOString(),
-    }).catch((err) => console.warn('Could not force complete student exam in Express API:', err));
-  }
+  api.post<any>(`/exams/${examId}/session/teacher-action`, {
+    action: 'force_complete',
+    studentId,
+  })
+    .then((res) => {
+      if (res?.liveSessions) applyServerLiveSessions(examId, res.liveSessions);
+    })
+    .catch((err) => console.warn('Could not force complete student exam atomically:', err));
 }

@@ -18,11 +18,15 @@ import {
   Monitor,
   Camera,
   MousePointer2,
+  KeyRound,
+  CloudOff,
+  Check,
 } from 'lucide-react';
 import { QuestionPaperItem } from '../exams/types';
 import {
   startOrResumeStudentExamSession,
   syncStudentExamSession,
+  fetchProtectedExamPaper,
   subscribeToLiveExam,
   getOrCreateDeviceId,
   createExamSessionToken,
@@ -98,6 +102,37 @@ const isDesktopDevice = (): boolean => {
   return window.matchMedia?.('(pointer: fine)').matches ?? true;
 };
 
+const isTextFieldFocused = (): boolean => {
+  const el = document.activeElement;
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el as HTMLElement).isContentEditable;
+};
+
+/**
+ * Returns true only when viewport shrink looks like real split-screen / floating window,
+ * ignoring minor height-only shifts from mobile browser toolbars or software keyboards.
+ */
+const isSplitScreenShrunk = (
+  curW: number,
+  curH: number,
+  baseline: { width: number; height: number }
+): boolean => {
+  if (isTextFieldFocused()) return false;
+  const wRatio = curW / baseline.width;
+  const hRatio = curH / baseline.height;
+  const areaRatio = (curW * curH) / (baseline.width * baseline.height);
+
+  // Significant width drop (>15%) almost always means split-screen / floating window
+  if (wRatio < 0.85) return true;
+
+  // Height-only change while width stays virtually full: ignore mobile toolbar/keyboard shifts
+  if (wRatio >= 0.95 && hRatio >= 0.65) return false;
+
+  // Otherwise flag only when usable area drops substantially (>28%)
+  return areaRatio < 0.72;
+};
+
 const checkIsMultiMonitor = (): boolean => {
   if (typeof window === 'undefined' || !isDesktopDevice()) return false;
   return Boolean((window.screen as any)?.isExtended);
@@ -111,11 +146,18 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
 }) => {
   const maxGraceStrikes = exam.maxGraceStrikes ?? DEFAULT_MAX_GRACE_STRIKES;
   const requireSelfie = Boolean(exam.requirePeriodicSelfie);
+  const existingMySession = exam.liveSessions?.[student.id];
+  const needsEntryPin =
+    Boolean(exam.requiresEntryPin || exam.entryPin) &&
+    !(existingMySession?.startedAtMs || existingMySession?.startedAt);
+  const answersStorageKey = `mec_exam_answers_${exam.id}_${student.id}`;
 
   // Pre-flight check states
   const [dndChecked, setDndChecked] = useState(false);
   const [rulesChecked, setRulesChecked] = useState(false);
   const [cameraConsentChecked, setCameraConsentChecked] = useState(false);
+  const [entryPinInput, setEntryPinInput] = useState('');
+  const [startError, setStartError] = useState<string | null>(null);
   const [hasStarted, setHasStarted] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
 
@@ -148,18 +190,45 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
   // Periodic selfie status indicator
   const [selfieStatus, setSelfieStatus] = useState<'idle' | 'active' | 'captured' | 'denied'>('idle');
 
-  // Structured MCQ answers mapped to canonical IDs (if exam.questions provided)
-  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, string>>({});
+  // Protected paper payload (fetched only after session becomes active)
+  const [protectedPaperUrl, setProtectedPaperUrl] = useState<string | undefined>(exam.questionFileUrl);
+  const [protectedPaperType, setProtectedPaperType] = useState<'pdf' | 'image' | undefined>(exam.questionFileType);
+  const [protectedQuestions, setProtectedQuestions] = useState<QuestionPaperItem['questions']>(exam.questions);
+
+  useEffect(() => {
+    setProtectedPaperUrl(exam.questionFileUrl);
+    setProtectedPaperType(exam.questionFileType);
+    setProtectedQuestions(exam.questions);
+  }, [exam.id, exam.questionFileUrl, exam.questionFileType, exam.questions]);
+
+  // Structured MCQ answers mapped to canonical IDs (persisted locally for offline queue)
+  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, string>>(() => {
+    try {
+      const raw = localStorage.getItem(answersStorageKey);
+      if (raw) return JSON.parse(raw);
+    } catch {
+      // ignore invalid JSON
+    }
+    return existingMySession?.answers || {};
+  });
+  const [answersSyncState, setAnswersSyncState] = useState<'idle' | 'pending' | 'synced'>('idle');
+  const selectedAnswersRef = useRef<Record<string, string>>(selectedAnswers);
+  const pendingAnswersSyncRef = useRef<boolean>(false);
+  const fullscreenExitsRef = useRef<number>(Number(existingMySession?.fullscreenExits) || 0);
+
+  useEffect(() => {
+    selectedAnswersRef.current = selectedAnswers;
+  }, [selectedAnswers]);
 
   // Periodic Reminder state
   const [periodicToast, setPeriodicToast] = useState<string | null>(null);
 
   // Deterministic per-student question & option shuffle (consistent across refreshes)
   const shuffledQuestions = useMemo(() => {
-    if (!Array.isArray(exam.questions) || exam.questions.length === 0) return [];
+    if (!Array.isArray(protectedQuestions) || protectedQuestions.length === 0) return [];
     const seedKey = `${student.rollNumber || student.id}`;
-    return getShuffledQuestionsForStudent(exam.questions, exam.id, seedKey);
-  }, [exam.questions, exam.id, student.rollNumber, student.id]);
+    return getShuffledQuestionsForStudent(protectedQuestions, exam.id, seedKey);
+  }, [protectedQuestions, exam.id, student.rollNumber, student.id]);
 
   // Authoritative server-side timer & single-device refs
   const startedAtMsRef = useRef<number | null>(null);
@@ -181,6 +250,8 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
   const timeUpRef = useRef<boolean>(false);
   const hasEnteredFullscreenRef = useRef<boolean>(false);
   const baselineViewportRef = useRef<{ width: number; height: number } | null>(null);
+  const blurDebounceRef = useRef<any>(null);
+  const hasFetchedPaperRef = useRef<boolean>(false);
   const lastReminderMinRef = useRef<number>(-1);
   const lastHeartbeatSecRef = useRef<number>(0);
   const offlineStartedAtRef = useRef<number | null>(null);
@@ -223,7 +294,14 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
     if (!isOpen) {
       clearInterval(graceTimerRef.current);
       clearInterval(countdownTimerRef.current);
+      clearTimeout(blurDebounceRef.current);
+      hasFetchedPaperRef.current = false;
       stopCameraStream();
+      try {
+        (window.screen?.orientation as any)?.unlock?.();
+      } catch {
+        // ignore unsupported orientation unlock
+      }
       graceActiveRef.current = false;
       hasEnteredFullscreenRef.current = false;
       baselineViewportRef.current = null;
@@ -282,6 +360,9 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
 
       violationCountRef.current += 1;
       setViolationCount(violationCountRef.current);
+      if (needsFullscreen) {
+        fullscreenExitsRef.current += 1;
+      }
 
       // Feature 3: Strike Limit — zero grace once violation count reaches/exceeds MAX_GRACE_STRIKES
       if (violationCountRef.current >= maxGraceStrikes) {
@@ -297,6 +378,7 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
           status: 'locked',
           lockReason,
           violationCount: violationCountRef.current,
+          fullscreenExits: fullscreenExitsRef.current,
           sessionToken: sessionTokenRef.current || undefined,
         });
         return;
@@ -340,12 +422,8 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
     }
 
     const baseline = baselineViewportRef.current;
-    if (baseline) {
-      const wRatio = window.innerWidth / baseline.width;
-      const hRatio = window.innerHeight / baseline.height;
-      if (wRatio < 0.85 || hRatio < 0.8) {
-        return;
-      }
+    if (baseline && isSplitScreenShrunk(window.innerWidth, window.innerHeight, baseline)) {
+      return;
     }
 
     clearInterval(graceTimerRef.current);
@@ -457,9 +535,16 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
         isOffline: false,
         offlineDisconnect,
         violationCount: violationCountRef.current,
+        fullscreenExits: fullscreenExitsRef.current,
+        answers: pendingAnswersSyncRef.current ? selectedAnswersRef.current : undefined,
       }).then((res) => {
         if (res?.conflict) {
           triggerSessionTakeoverLock();
+          return;
+        }
+        if (res?.session && pendingAnswersSyncRef.current) {
+          pendingAnswersSyncRef.current = false;
+          setAnswersSyncState('synced');
         }
       });
     };
@@ -516,6 +601,8 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
         lastHeartbeatSecRef.current = nowSec;
         syncStudentExamSession(exam.id, student.id, {
           violationCount: violationCountRef.current,
+          fullscreenExits: fullscreenExitsRef.current,
+          answers: pendingAnswersSyncRef.current ? selectedAnswersRef.current : undefined,
           sessionToken: sessionTokenRef.current || undefined,
           isOffline: !navigator.onLine,
           multiMonitorDetected: multiMonitorRef.current || undefined,
@@ -526,6 +613,10 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
             return;
           }
           if (!res.session) return;
+          if (pendingAnswersSyncRef.current && navigator.onLine) {
+            pendingAnswersSyncRef.current = false;
+            setAnswersSyncState('synced');
+          }
           serverClockOffsetMsRef.current = res.serverNowMs - Date.now();
           if (res.session.startedAtMs) startedAtMsRef.current = res.session.startedAtMs;
           if (res.session.durationSeconds) durationSecondsRef.current = res.session.durationSeconds;
@@ -602,15 +693,22 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
     if (!hasStarted || isTimeUp || isLockedByTeacher) return;
 
     const handleWindowBlur = () => {
-      triggerViolation('Switched app or left exam window');
+      // Short 400ms debounce prevents false-locks from transient OS/browser overlays
+      clearTimeout(blurDebounceRef.current);
+      blurDebounceRef.current = setTimeout(() => {
+        triggerViolation('Switched app or left exam window');
+      }, 400);
     };
 
     const handleWindowFocus = () => {
+      clearTimeout(blurDebounceRef.current);
       clearViolationIfRestored();
     };
 
     const handleVisibilityChange = () => {
       if (document.hidden) {
+        // Real tab/app switch: immediate violation (no debounce)
+        clearTimeout(blurDebounceRef.current);
         triggerViolation('Minimized browser or switched tab');
       } else {
         clearViolationIfRestored();
@@ -640,10 +738,7 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
         return;
       }
 
-      const wRatio = curW / baseline.width;
-      const hRatio = curH / baseline.height;
-
-      if (wRatio < 0.85 || hRatio < 0.8) {
+      if (isSplitScreenShrunk(curW, curH, baseline)) {
         triggerViolation('Split-screen or floating window detected');
       } else {
         clearViolationIfRestored();
@@ -661,6 +756,7 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
     document.addEventListener('MSFullscreenChange', handleFullscreenChange);
 
     return () => {
+      clearTimeout(blurDebounceRef.current);
       window.removeEventListener('blur', handleWindowBlur);
       window.removeEventListener('focus', handleWindowFocus);
       window.removeEventListener('resize', handleResize);
@@ -742,6 +838,11 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
     if (!dndChecked || !rulesChecked || (requireSelfie && !cameraConsentChecked) || isStarting) {
       return;
     }
+    if (needsEntryPin && !/^\d{4}$/.test(entryPinInput.trim())) {
+      setStartError('Please enter the 4-digit Classroom Entry PIN given by Sir.');
+      return;
+    }
+    setStartError(null);
     setIsStarting(true);
 
     // Optional camera stream (only when exam requires periodic selfie)
@@ -763,6 +864,15 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
     const enteredFs = await requestDocFullscreen();
     if (enteredFs && getFullscreenElement()) {
       hasEnteredFullscreenRef.current = true;
+    }
+
+    // Mobile portrait orientation lock (prevents accidental rotation split-screen/layout breaks)
+    if (!isDesktopDevice()) {
+      try {
+        (window.screen?.orientation as any)?.lock?.('portrait')?.catch?.(() => {});
+      } catch {
+        // unsupported on some browsers (e.g. iOS Safari)
+      }
     }
 
     // Single-device token + persistent deviceId
@@ -787,8 +897,16 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
         sessionToken,
         deviceId,
         multiMonitorDetected: initialMultiMonitor,
+        entryPin: needsEntryPin ? entryPinInput.trim() : undefined,
       }
     );
+
+    if (res.error) {
+      stopCameraStream();
+      setStartError(res.error);
+      setIsStarting(false);
+      return;
+    }
 
     const serverSession = res.session;
     serverClockOffsetMsRef.current = res.serverNowMs - Date.now();
@@ -808,6 +926,17 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
       timeUpRef.current = true;
       setIsTimeUp(true);
       stopCameraStream();
+    } else if (!hasFetchedPaperRef.current && !protectedPaperUrl && !protectedQuestions?.length) {
+      // Fetch protected paper once only when neither PDF/image nor questions are already loaded
+      hasFetchedPaperRef.current = true;
+      const paper = await fetchProtectedExamPaper(exam.id);
+      if (paper) {
+        if (paper.questionFileUrl) setProtectedPaperUrl(paper.questionFileUrl);
+        if (paper.questionFileType) setProtectedPaperType(paper.questionFileType);
+        if (Array.isArray(paper.questions) && paper.questions.length > 0) {
+          setProtectedQuestions(paper.questions);
+        }
+      }
     }
 
     lastHeartbeatSecRef.current = Math.floor(Date.now() / 1000);
@@ -847,10 +976,43 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
     const q = shuffledQuestions[questionIdx];
     if (!q) return;
     const mapped = mapShuffledAnswerToCanonical(q, selectedOptionId);
-    setSelectedAnswers((prev) => ({
-      ...prev,
+    const nextAnswers = {
+      ...selectedAnswersRef.current,
       [mapped.canonicalQuestionId]: mapped.canonicalOptionId,
-    }));
+    };
+    setSelectedAnswers(nextAnswers);
+    selectedAnswersRef.current = nextAnswers;
+
+    // Always persist locally immediately so offline drops never lose answers
+    try {
+      localStorage.setItem(answersStorageKey, JSON.stringify(nextAnswers));
+    } catch {
+      // ignore storage quota errors
+    }
+
+    if (!navigator.onLine) {
+      pendingAnswersSyncRef.current = true;
+      setAnswersSyncState('pending');
+      return;
+    }
+
+    pendingAnswersSyncRef.current = true;
+    setAnswersSyncState('pending');
+    syncStudentExamSession(exam.id, student.id, {
+      sessionToken: sessionTokenRef.current || undefined,
+      answers: nextAnswers,
+      violationCount: violationCountRef.current,
+      fullscreenExits: fullscreenExitsRef.current,
+    }).then((res) => {
+      if (res?.conflict) {
+        triggerSessionTakeoverLock();
+        return;
+      }
+      if (res?.session) {
+        pendingAnswersSyncRef.current = false;
+        setAnswersSyncState('synced');
+      }
+    });
   };
 
   const formatTimer = (sec: number) => {
@@ -946,6 +1108,32 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
                 </span>
               </label>
             )}
+            {needsEntryPin && (
+              <div className="p-3.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/30 space-y-2">
+                <label className="text-xs font-bold text-indigo-950 dark:text-indigo-200 flex items-center gap-1.5">
+                  <KeyRound className="w-4 h-4 text-indigo-600" />
+                  <span>4-Digit Classroom Entry PIN</span>
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={entryPinInput}
+                  onChange={(e) => {
+                    setEntryPinInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+                    setStartError(null);
+                  }}
+                  placeholder="Enter PIN (e.g. 4821)"
+                  className="w-full px-3 py-2 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono text-sm tracking-[0.4em] text-center font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+            )}
+
+            {startError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-semibold">
+                {startError}
+              </div>
+            )}
           </div>
 
           <div className="flex items-center justify-end gap-3 pt-2">
@@ -958,7 +1146,13 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
             </button>
             <button
               type="button"
-              disabled={!dndChecked || !rulesChecked || (requireSelfie && !cameraConsentChecked) || isStarting}
+              disabled={
+                !dndChecked ||
+                !rulesChecked ||
+                (requireSelfie && !cameraConsentChecked) ||
+                (needsEntryPin && entryPinInput.length !== 4) ||
+                isStarting
+              }
               onClick={handleStartExam}
               className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-bold text-xs flex items-center gap-2 shadow-md cursor-pointer transition-all"
             >
@@ -1028,6 +1222,18 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
 
         {/* Live Timer Pill */}
         <div className="flex items-center gap-2 shrink-0">
+          {answersSyncState === 'pending' && (
+            <span className="px-2 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-bold flex items-center gap-1">
+              <CloudOff className="w-3 h-3" />
+              Queued
+            </span>
+          )}
+          {answersSyncState === 'synced' && shuffledQuestions.length > 0 && (
+            <span className="hidden sm:flex px-2 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold items-center gap-1">
+              <Check className="w-3 h-3" />
+              Saved
+            </span>
+          )}
           {isOffline && (
             <span className="px-2 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-bold flex items-center gap-1">
               <WifiOff className="w-3 h-3" />
@@ -1194,11 +1400,11 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
           isCursorOutside ? 'blur-md' : ''
         }`}
       >
-        {exam.questionFileUrl && (
+        {protectedPaperUrl && (
           <div className="w-full max-w-4xl bg-white text-slate-900 rounded-2xl shadow-2xl p-4 sm:p-6 overflow-hidden relative select-none">
-            {exam.questionFileType === 'image' || exam.questionFileUrl.startsWith('data:image') ? (
+            {protectedPaperType === 'image' || protectedPaperUrl.startsWith('data:image') ? (
               <img
-                src={exam.questionFileUrl}
+                src={protectedPaperUrl}
                 alt="Exam Paper"
                 className="w-full h-auto object-contain rounded-lg pointer-events-none select-none"
                 onContextMenu={(e) => e.preventDefault()}
@@ -1206,7 +1412,7 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
               />
             ) : (
               <ProtectedPdfViewer
-                fileUrl={exam.questionFileUrl}
+                fileUrl={protectedPaperUrl}
                 studentName={student.name}
                 rollNumber={student.rollNumber}
               />
@@ -1261,7 +1467,7 @@ export const SafeExamModal: React.FC<SafeExamModalProps> = ({
           </div>
         )}
 
-        {!exam.questionFileUrl && shuffledQuestions.length === 0 && (
+        {!protectedPaperUrl && shuffledQuestions.length === 0 && (
           <div className="w-full max-w-2xl bg-white/5 border border-white/10 rounded-2xl p-8 text-center space-y-4">
             <h3 className="text-xl font-bold">{exam.title}</h3>
             <p className="text-xs text-slate-400">{exam.description || 'Answer all questions on your physical answer paper.'}</p>

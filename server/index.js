@@ -1363,6 +1363,59 @@ app.delete('/api/assignment-templates/:id', authenticateToken, authorizeRole('TE
 // 6. EXAMS & MARKS
 // ==========================================
 
+// Helper: check exam start/end time gate on server
+function getServerExamWindowState(exam, serverNowMs) {
+  const scheduledDate = exam?.scheduledDate || exam?.date;
+  if (!scheduledDate) return { state: 'open' };
+
+  const rawTime = exam?.scheduledTime ? String(exam.scheduledTime).trim() : '';
+  const hasExplicitTime = /^\d{1,2}:\d{2}$/.test(rawTime);
+  const timePart = hasExplicitTime ? rawTime.padStart(5, '0') : '00:00';
+  const startMs = Date.parse(`${scheduledDate}T${timePart}:00`);
+  if (!Number.isFinite(startMs)) return { state: 'open' };
+
+  const durationMs = hasExplicitTime
+    ? Math.max(1, Number(exam?.duration) || 60) * 60 * 1000
+    : 24 * 60 * 60 * 1000;
+  const endMs = startMs + durationMs;
+
+  if (serverNowMs < startMs) {
+    return { state: 'before', startMs, endMs };
+  }
+  if (serverNowMs > endMs) {
+    return { state: 'ended', startMs, endMs };
+  }
+  return { state: 'open', startMs, endMs };
+}
+
+// Helper: sanitize exam payload for student/parent callers to prevent leaks
+function sanitizeExamForViewer(exam, req) {
+  if (!exam || (!isStudent(req) && !isParent(req))) {
+    return exam;
+  }
+  const myStudentId = req.user?.student_id ? String(req.user.student_id) : String(req.user?.id || '');
+  const isPublished = exam.isQuestionPublished === true;
+  const mySession = myStudentId && exam.liveSessions ? exam.liveSessions[myStudentId] : undefined;
+
+  const sanitizedQuestions = Array.isArray(exam.questions)
+    ? exam.questions.map(({ correctOptionId, ...rest }) => rest)
+    : undefined;
+
+  const { entryPin, ...safeExam } = exam;
+
+  return {
+    ...safeExam,
+    // Expose only whether a PIN is required — never leak the PIN value
+    requiresEntryPin: Boolean(entryPin && String(entryPin).trim().length > 0),
+    // Never expose unpublished question paper URL in list responses
+    questionFileUrl: isPublished ? exam.questionFileUrl : undefined,
+    // Only expose sanitized questions (no correctOptionId) if published
+    questions: isPublished ? sanitizedQuestions : undefined,
+    // Do not leak other students' live session telemetry/selfies
+    liveSessions: mySession ? { [myStudentId]: mySession } : {},
+  };
+}
+
 // GET /api/exams
 app.get('/api/exams', async (req, res) => {
   try {
@@ -1370,32 +1423,173 @@ app.get('/api/exams', async (req, res) => {
     if (req.user && isTeacher(req) && !isAdmin(req)) {
       exams = exams.filter(e => !e.teacher_id || e.teacher_id === req.user.id);
     }
+    if (req.user && (isStudent(req) || isParent(req))) {
+      // Never leak unpublished draft exams to students/parents
+      exams = exams
+        .filter(e => e.status === 'published' || e.status === 'completed')
+        .map(e => sanitizeExamForViewer(e, req));
+    }
     return res.json(exams);
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
 });
 
+// GET /api/exams/:id/paper — Protected question paper access (whitelist + active session required)
+app.get('/api/exams/:id/paper', authenticateToken, async (req, res) => {
+  try {
+    const exam = await getDocById('exams', req.params.id);
+    if (!exam) return res.status(404).json({ error: 'Exam not found' });
+
+    const isPrivileged = isTeacher(req) || isAdmin(req);
+    const isPublished = exam.isQuestionPublished === true;
+
+    if (!isPrivileged && !isPublished) {
+      const studentId = String(req.user.student_id || req.user.id || '');
+      const whitelisted = Array.isArray(exam.whitelistedStudentIds) ? exam.whitelistedStudentIds : [];
+      const session = exam.liveSessions?.[studentId];
+
+      if (!whitelisted.includes(studentId)) {
+        return res.status(403).json({ error: 'You are not whitelisted for this exam.' });
+      }
+      const windowStatus = getServerExamWindowState(exam, Date.now());
+      if (windowStatus.state === 'before') {
+        return res.status(403).json({ error: 'Exam has not started yet.' });
+      }
+      if (windowStatus.state === 'ended') {
+        return res.status(403).json({ error: 'Exam window has closed.' });
+      }
+      if (!session || session.status !== 'in_exam') {
+        return res.status(403).json({ error: 'Exam session must be active to access the question paper.' });
+      }
+    }
+
+    const questions = Array.isArray(exam.questions)
+      ? (isPrivileged ? exam.questions : exam.questions.map(({ correctOptionId, ...rest }) => rest))
+      : [];
+
+    return res.json({
+      questionFileUrl: exam.questionFileUrl || undefined,
+      questionFileType: exam.questionFileType || undefined,
+      questions,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// In-memory PIN brute-force rate limiter: max 5 wrong attempts per 10 minutes per exam+student+IP
+const PIN_ATTEMPT_WINDOW_MS = 10 * 60 * 1000;
+const PIN_MAX_ATTEMPTS = 5;
+const pinAttemptMap = new Map();
+
+function getPinLimiterKey(examId, studentId, req) {
+  const ip = req.ip || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown';
+  return `${examId}:${studentId}:${String(ip).split(',')[0].trim()}`;
+}
+
+function checkPinRateLimit(key, nowMs) {
+  const entry = pinAttemptMap.get(key);
+  if (!entry || nowMs - entry.windowStartMs > PIN_ATTEMPT_WINDOW_MS) {
+    return { blocked: false, remaining: PIN_MAX_ATTEMPTS };
+  }
+  if (entry.count >= PIN_MAX_ATTEMPTS) {
+    return {
+      blocked: true,
+      retryAfterSeconds: Math.max(1, Math.ceil((entry.windowStartMs + PIN_ATTEMPT_WINDOW_MS - nowMs) / 1000)),
+    };
+  }
+  return { blocked: false, remaining: PIN_MAX_ATTEMPTS - entry.count };
+}
+
+function recordWrongPinAttempt(key, nowMs) {
+  const entry = pinAttemptMap.get(key);
+  if (!entry || nowMs - entry.windowStartMs > PIN_ATTEMPT_WINDOW_MS) {
+    pinAttemptMap.set(key, { count: 1, windowStartMs: nowMs });
+    return;
+  }
+  entry.count += 1;
+  pinAttemptMap.set(key, entry);
+}
+
+function clearPinAttempts(key) {
+  pinAttemptMap.delete(key);
+}
+
+// Allowed fields for PUT /api/exams/:id (prevents overwriting id, teacher_id, created_at)
+const ALLOWED_EXAM_UPDATE_FIELDS = new Set([
+  'title',
+  'paperCode',
+  'academicClass',
+  'maximumMarks',
+  'passingMarks',
+  'total_marks',
+  'passing_marks',
+  'examType',
+  'status',
+  'description',
+  'instructions',
+  'duration',
+  'sections',
+  'syllabusCoverage',
+  'targetBatchId',
+  'targetBatchName',
+  'batch_id',
+  'scheduledDate',
+  'scheduledTime',
+  'date',
+  'room',
+  'questionFileUrl',
+  'questionFileType',
+  'questions',
+  'isSafeExamEnabled',
+  'maxGraceStrikes',
+  'requirePeriodicSelfie',
+  'entryPin',
+  'requiresEntryPin',
+  'whitelistedStudentIds',
+  'isQuestionPublished',
+  'publishedAt',
+  'liveSessions',
+]);
+
 // POST /api/exams
 app.post('/api/exams', authenticateToken, authorizeRole('TEACHER', 'ADMIN'), async (req, res) => {
   const { title, batch_id, date, total_marks, passing_marks, description } = req.body;
   if (!title || !batch_id) return res.status(400).json({ error: 'Title and batch_id are required' });
 
-  const id = `exam_${randomUUID()}`;
-  const data = {
-    id,
-    title,
-    batch_id,
-    date: date || new Date().toISOString().split('T')[0],
-    total_marks: Number(total_marks) || 100,
-    passing_marks: Number(passing_marks) || 40,
-    description: description || '',
-    teacher_id: req.user.id,
-    created_at: new Date().toISOString()
-  };
+  const requestedId = req.body.id ? String(req.body.id).trim() : '';
+  const id = requestedId || `exam_${randomUUID()}`;
 
   try {
-    await setDocById('exams', id, data);
+    // Prevent overwriting an existing exam document via POST
+    if (requestedId) {
+      const existingDoc = await getDocById('exams', id);
+      if (existingDoc) {
+        if (!isAdmin(req) && existingDoc.teacher_id && existingDoc.teacher_id !== req.user.id && existingDoc.teacherId && existingDoc.teacherId !== req.user.id) {
+          return res.status(403).json({ error: 'Unauthorized: exam ID already belongs to another teacher.' });
+        }
+        return res.status(409).json({ error: 'Exam with this ID already exists. Use PUT to update it.' });
+      }
+    }
+
+    const data = {
+      ...req.body,
+      id,
+      title,
+      batch_id,
+      date: date || new Date().toISOString().split('T')[0],
+      total_marks: Number(total_marks) || 100,
+      passing_marks: Number(passing_marks) || 40,
+      description: description || '',
+      isQuestionPublished: Boolean(req.body.isQuestionPublished),
+      requirePeriodicSelfie: Boolean(req.body.requirePeriodicSelfie),
+      maxGraceStrikes: Number(req.body.maxGraceStrikes) || 3,
+      teacher_id: req.user.id,
+      created_at: req.body.createdAt || new Date().toISOString(),
+    };
+
+    await setDocById('exams', id, data, false);
     return res.status(201).json(data);
   } catch (err) {
     return res.status(500).json({ error: err.message });
@@ -1464,10 +1658,133 @@ app.put('/api/exams/:id', authenticateToken, authorizeRole('TEACHER', 'ADMIN'), 
       return res.status(403).json({ error: 'Unauthorized to modify this exam' });
     }
 
-    const updates = { ...req.body, updatedAt: new Date().toISOString() };
+    const updates = { updatedAt: new Date().toISOString() };
+    Object.keys(req.body || {}).forEach((key) => {
+      if (ALLOWED_EXAM_UPDATE_FIELDS.has(key)) {
+        updates[key] = req.body[key];
+      }
+    });
     await updateDocById('exams', req.params.id, updates);
     const updated = await getDocById('exams', req.params.id);
     return res.json(updated);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/exams/:id/session/teacher-action — Atomic transactional updates (prevents liveSessions overwrite race!)
+app.post('/api/exams/:id/session/teacher-action', authenticateToken, authorizeRole('TEACHER', 'ADMIN'), async (req, res) => {
+  const examId = req.params.id;
+  const { action, studentId, extraMinutes } = req.body || {};
+
+  if (!action) {
+    return res.status(400).json({ error: 'Action is required' });
+  }
+
+  try {
+    const serverNowMs = Date.now();
+    const serverNowIso = new Date(serverNowMs).toISOString();
+
+    const result = await firestore.runTransaction(async (tx) => {
+      const examRef = firestore.collection('exams').doc(String(examId));
+      const snap = await tx.get(examRef);
+      if (!snap.exists) return { notFound: true };
+
+      const exam = snap.data() || {};
+      if (!isAdmin(req) && exam.teacher_id && exam.teacher_id !== req.user.id && exam.teacherId && exam.teacherId !== req.user.id) {
+        return { forbidden: true };
+      }
+
+      const defaultDurationSeconds = (Number(exam.duration) || 60) * 60;
+      const liveSessions = { ...(exam.liveSessions || {}) };
+      const extraSeconds = (Number(extraMinutes) || 0) * 60;
+
+      if (action === 'unlock_student') {
+        const s = liveSessions[studentId];
+        if (s) {
+          liveSessions[studentId] = {
+            ...s,
+            status: 'in_exam',
+            lockReason: undefined,
+            lastActiveAt: serverNowIso,
+          };
+        }
+      } else if (action === 'unlock_all') {
+        Object.keys(liveSessions).forEach((sid) => {
+          if (liveSessions[sid]?.status === 'locked') {
+            liveSessions[sid] = {
+              ...liveSessions[sid],
+              status: 'in_exam',
+              lockReason: undefined,
+              lastActiveAt: serverNowIso,
+            };
+          }
+        });
+      } else if (action === 'add_extra_time') {
+        const s = liveSessions[studentId];
+        if (s && extraSeconds > 0) {
+          const nextExtra = (Number(s.extraSeconds) || 0) + extraSeconds;
+          const updatedSession = {
+            ...s,
+            extraSeconds: nextExtra,
+            lastActiveAt: serverNowIso,
+          };
+          const remainingSeconds = computeServerRemainingSeconds(updatedSession, defaultDurationSeconds, serverNowMs);
+          liveSessions[studentId] = {
+            ...updatedSession,
+            remainingSeconds,
+            status: s.status === 'completed' && remainingSeconds > 0 ? 'in_exam' : s.status,
+          };
+        }
+      } else if (action === 'add_batch_extra_time') {
+        if (extraSeconds > 0) {
+          Object.keys(liveSessions).forEach((sid) => {
+            const s = liveSessions[sid];
+            if (s && (s.status === 'in_exam' || s.status === 'locked')) {
+              const nextExtra = (Number(s.extraSeconds) || 0) + extraSeconds;
+              const updatedSession = {
+                ...s,
+                extraSeconds: nextExtra,
+                lastActiveAt: serverNowIso,
+              };
+              liveSessions[sid] = {
+                ...updatedSession,
+                remainingSeconds: computeServerRemainingSeconds(updatedSession, defaultDurationSeconds, serverNowMs),
+              };
+            }
+          });
+        }
+      } else if (action === 'force_complete') {
+        const s = liveSessions[studentId];
+        if (s) {
+          liveSessions[studentId] = {
+            ...s,
+            status: 'completed',
+            remainingSeconds: 0,
+            lastActiveAt: serverNowIso,
+          };
+        }
+      } else {
+        return { badRequest: `Unknown action: ${action}` };
+      }
+
+      tx.update(examRef, {
+        liveSessions,
+        updatedAt: serverNowIso,
+      });
+
+      return { liveSessions, serverNowMs };
+    });
+
+    if (result.notFound) return res.status(404).json({ error: 'Exam not found' });
+    if (result.forbidden) return res.status(403).json({ error: 'Unauthorized to modify this exam' });
+    if (result.badRequest) return res.status(400).json({ error: result.badRequest });
+
+    return res.json({
+      success: true,
+      serverNowMs: result.serverNowMs,
+      liveSessions: result.liveSessions,
+    });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
@@ -1520,6 +1837,19 @@ app.post('/api/exams/:id/session/start', authenticateToken, async (req, res) => 
     const incomingToken = req.body?.sessionToken ? String(req.body.sessionToken) : undefined;
     const incomingDeviceId = req.body?.deviceId ? String(req.body.deviceId) : undefined;
     const multiMonitorDetected = Boolean(req.body?.multiMonitorDetected);
+    const pinLimiterKey = getPinLimiterKey(examId, studentId, req);
+
+    // Check PIN brute-force rate limit before transaction
+    if (isStudent(req)) {
+      const rateCheck = checkPinRateLimit(pinLimiterKey, serverNowMs);
+      if (rateCheck.blocked) {
+        return res.status(429).json({
+          error: `Too many wrong PIN attempts. Please try again in ${Math.ceil(rateCheck.retryAfterSeconds / 60)} minute(s).`,
+          code: 'PIN_RATE_LIMITED',
+          retryAfterSeconds: rateCheck.retryAfterSeconds,
+        });
+      }
+    }
 
     const result = await firestore.runTransaction(async (tx) => {
       const examRef = firestore.collection('exams').doc(String(examId));
@@ -1532,6 +1862,35 @@ app.post('/api/exams/:id/session/start', authenticateToken, async (req, res) => 
       const defaultDurationSeconds = (Number(exam.duration) || 60) * 60;
       const liveSessions = exam.liveSessions || {};
       const existing = liveSessions[studentId];
+
+      // Enforce student whitelist before creating or updating a session
+      if (isStudent(req)) {
+        const whitelisted = Array.isArray(exam.whitelistedStudentIds) ? exam.whitelistedStudentIds : [];
+        const isPublished = exam.status === 'published';
+        if ((!isPublished || whitelisted.length > 0) && !whitelisted.includes(studentId)) {
+          return { forbidden: 'Access denied: you are not whitelisted for this exam.' };
+        }
+      }
+
+      // For new student starts, enforce time window gate and optional 4-digit classroom Entry PIN
+      if (isStudent(req) && !(existing && (existing.startedAtMs || existing.startedAt))) {
+        const windowStatus = getServerExamWindowState(exam, serverNowMs);
+        if (windowStatus.state === 'before') {
+          return { forbidden: 'Exam has not started yet. Please wait for the countdown to finish.' };
+        }
+        if (windowStatus.state === 'ended') {
+          return { forbidden: 'Exam entry window has closed.' };
+        }
+        const configuredPin = exam.entryPin ? String(exam.entryPin).trim() : '';
+        if (configuredPin) {
+          const suppliedPin = req.body?.entryPin ? String(req.body.entryPin).trim() : '';
+          if (suppliedPin !== configuredPin) {
+            recordWrongPinAttempt(pinLimiterKey, serverNowMs);
+            return { invalidPin: true };
+          }
+          clearPinAttempts(pinLimiterKey);
+        }
+      }
 
       let session;
       if (existing && (existing.startedAtMs || existing.startedAt)) {
@@ -1605,6 +1964,12 @@ app.post('/api/exams/:id/session/start', authenticateToken, async (req, res) => 
     if (result.notFound) {
       return res.status(404).json({ error: 'Exam not found' });
     }
+    if (result.forbidden) {
+      return res.status(403).json({ error: result.forbidden });
+    }
+    if (result.invalidPin) {
+      return res.status(403).json({ error: 'Invalid 4-digit Classroom Entry PIN.', code: 'INVALID_PIN' });
+    }
 
     return res.json({
       success: true,
@@ -1672,18 +2037,35 @@ app.post('/api/exams/:id/session/sync', authenticateToken, async (req, res) => {
         nextStatus = 'in_exam';
       }
 
-      // Track offline disconnects (cap at last 20 entries)
+      // Track offline disconnects (validated finite positive duration <= 2x exam duration, capped at 20)
       const prevDisconnects = Array.isArray(existing.offlineDisconnects) ? existing.offlineDisconnects : [];
-      const incomingDisconnect = req.body?.offlineDisconnect;
-      const nextDisconnects =
-        incomingDisconnect && Number(incomingDisconnect.durationSeconds) > 0
-          ? [...prevDisconnects, incomingDisconnect].slice(-20)
-          : prevDisconnects;
+      const rawDisconnect = req.body?.offlineDisconnect;
+      const rawDuration = Number(rawDisconnect?.durationSeconds);
+      const isValidDisconnect =
+        rawDisconnect &&
+        Number.isFinite(rawDuration) &&
+        rawDuration > 0 &&
+        rawDuration <= defaultDurationSeconds * 2;
+      const sanitizedDisconnect = isValidDisconnect
+        ? {
+            startedAt: typeof rawDisconnect.startedAt === 'string' ? rawDisconnect.startedAt.slice(0, 64) : serverNowIso,
+            endedAt: typeof rawDisconnect.endedAt === 'string' ? rawDisconnect.endedAt.slice(0, 64) : serverNowIso,
+            durationSeconds: Math.round(rawDuration),
+          }
+        : null;
+      const nextDisconnects = sanitizedDisconnect
+        ? [...prevDisconnects, sanitizedDisconnect].slice(-20)
+        : prevDisconnects;
 
-      const lastOfflineGapSeconds =
-        incomingDisconnect && Number(incomingDisconnect.durationSeconds) > 0
-          ? Number(incomingDisconnect.durationSeconds)
-          : existing.lastOfflineGapSeconds;
+      const lastOfflineGapSeconds = sanitizedDisconnect
+        ? sanitizedDisconnect.durationSeconds
+        : existing.lastOfflineGapSeconds;
+
+      // Sanitize lockReason (trimmed, max 200 chars)
+      const sanitizedLockReason =
+        typeof req.body?.lockReason === 'string' && req.body.lockReason.trim()
+          ? req.body.lockReason.trim().slice(0, 200)
+          : undefined;
 
       // Track periodic selfie snapshots (low-res JPEG, cap at last 4 entries)
       const prevSelfies = Array.isArray(existing.selfieSnapshots) ? existing.selfieSnapshots : [];
@@ -1697,6 +2079,17 @@ app.post('/api/exams/:id/session/sync', authenticateToken, async (req, res) => {
           : prevSelfies;
 
       const multiMonitorDetected = Boolean(existing.multiMonitorDetected || req.body?.multiMonitorDetected);
+      const clientFullscreenExits = Number(req.body?.fullscreenExits);
+      const nextFullscreenExits = Number.isFinite(clientFullscreenExits)
+        ? Math.max(Number(existing.fullscreenExits) || 0, clientFullscreenExits)
+        : (Number(existing.fullscreenExits) || 0);
+
+      // Merge queued MCQ answers keyed by canonical question ID
+      const incomingAnswers =
+        req.body?.answers && typeof req.body.answers === 'object' ? req.body.answers : null;
+      const nextAnswers = incomingAnswers
+        ? { ...(existing.answers || {}), ...incomingAnswers }
+        : existing.answers;
 
       const updatedSession = {
         ...existing,
@@ -1705,8 +2098,10 @@ app.post('/api/exams/:id/session/sync', authenticateToken, async (req, res) => {
         violationCount: Number.isFinite(clientViolations)
           ? Math.max(Number(existing.violationCount) || 0, clientViolations)
           : (Number(existing.violationCount) || 0),
+        fullscreenExits: nextFullscreenExits,
+        answers: nextAnswers,
         lockReason: nextStatus === 'locked'
-          ? (req.body?.lockReason || existing.lockReason || 'Exam violation detected')
+          ? (sanitizedLockReason || existing.lockReason || 'Exam violation detected')
           : existing.lockReason,
         lastHeartbeatAt: serverNowIso,
         lastHeartbeatAtMs: serverNowMs,

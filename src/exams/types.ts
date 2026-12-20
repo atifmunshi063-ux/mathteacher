@@ -80,6 +80,12 @@ export interface StudentExamSession {
   multiMonitorDetected?: boolean;
   multiMonitorDetectedAt?: string;
 
+  // Fullscreen exits count (for student risk badge)
+  fullscreenExits?: number;
+
+  // Synced MCQ answers keyed by canonical question ID
+  answers?: Record<string, string>;
+
   // Periodic selfie snapshots (optional remote/online exams only)
   selfieSnapshots?: SelfieSnapshotRecord[];
 }
@@ -112,6 +118,8 @@ export interface QuestionPaperItem {
   isSafeExamEnabled?: boolean;
   maxGraceStrikes?: number; // Defaults to 3; zero-grace instant lock after limit
   requirePeriodicSelfie?: boolean; // Optional (default false) — remote/online exams only
+  entryPin?: string; // Optional 4-digit classroom entry PIN (stripped for students)
+  requiresEntryPin?: boolean; // Exposed to students so UI prompts for PIN without leaking it
   whitelistedStudentIds?: string[]; // Student IDs permitted by Sir
   isQuestionPublished?: boolean; // Published for revision & download after exam
   publishedAt?: string;
