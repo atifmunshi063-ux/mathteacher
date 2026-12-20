@@ -13,6 +13,8 @@ import {
   ExamSection,
   SyllabusCoverage,
   StudentExamSession,
+  OfflineDisconnectRecord,
+  SelfieSnapshotRecord,
 } from './types';
 import { createLocalStore } from '../lib/createStore';
 import { api, hasStoredToken } from '../lib/api';
@@ -237,6 +239,246 @@ export function cancelExam(id: string): QuestionPaperItem | null {
   return updateExamPaper(id, { status: 'cancelled' });
 }
 
+// ─── Device ID & Session Token (Single-Device Lock) ───────────
+const DEVICE_ID_STORAGE_KEY = 'mec_exam_device_id';
+
+export function getOrCreateDeviceId(): string {
+  try {
+    const existing = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
+    if (existing) return existing;
+    const generated = `dev_${generateSafeId('id')}`;
+    localStorage.setItem(DEVICE_ID_STORAGE_KEY, generated);
+    return generated;
+  } catch {
+    return `dev_${generateSafeId('mem')}`;
+  }
+}
+
+export function createExamSessionToken(deviceId: string): string {
+  const rand =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  return `${deviceId}_${rand}`;
+}
+
+// ─── Server-side Tamper-Proof Session Start / Sync ─────────────
+export interface ServerSessionResponse {
+  session: StudentExamSession | null;
+  serverNowMs: number;
+  conflict?: boolean;
+}
+
+export interface SessionSyncPayload {
+  status?: StudentExamSession['status'];
+  lockReason?: string;
+  violationCount?: number;
+  sessionToken?: string;
+  isOffline?: boolean;
+  offlineDisconnect?: OfflineDisconnectRecord;
+  multiMonitorDetected?: boolean;
+  selfieSnapshot?: SelfieSnapshotRecord;
+}
+
+export async function startOrResumeStudentExamSession(
+  examId: string,
+  student: { id: string; name: string; rollNumber: string },
+  defaultDurationSeconds: number,
+  options?: {
+    sessionToken?: string;
+    deviceId?: string;
+    multiMonitorDetected?: boolean;
+  }
+): Promise<ServerSessionResponse> {
+  if (hasStoredToken()) {
+    try {
+      const res = await api.post<any>(`/exams/${examId}/session/start`, {
+        studentId: student.id,
+        studentName: student.name,
+        rollNumber: student.rollNumber,
+        sessionToken: options?.sessionToken,
+        deviceId: options?.deviceId,
+        multiMonitorDetected: Boolean(options?.multiMonitorDetected),
+      });
+      if (res && res.session) {
+        updateStudentExamSessionLocal(examId, student.id, res.session);
+        return {
+          session: res.session as StudentExamSession,
+          serverNowMs: Number(res.serverNowMs) || Date.now(),
+        };
+      }
+    } catch (err) {
+      console.warn('Could not reach server exam session start endpoint, using local fallback:', err);
+    }
+  }
+
+  // Fallback for offline / local-only mode: still preserve startedAtMs so refresh won't reset
+  const fallbackKey = `mec_exam_start_${examId}_${student.id}`;
+  const storedStart = Number(localStorage.getItem(fallbackKey));
+  const nowMs = Date.now();
+  const startedAtMs = Number.isFinite(storedStart) && storedStart > 0 ? storedStart : nowMs;
+  if (!storedStart) {
+    try {
+      localStorage.setItem(fallbackKey, String(startedAtMs));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  const existingExam = getExamById(examId);
+  const existingSession = existingExam?.liveSessions?.[student.id];
+  const extraSeconds = Number(existingSession?.extraSeconds) || 0;
+  const durationSeconds = Number(existingSession?.durationSeconds) || defaultDurationSeconds;
+  const elapsed = Math.max(0, Math.floor((nowMs - startedAtMs) / 1000));
+  const remainingSeconds = Math.max(0, durationSeconds + extraSeconds - elapsed);
+  const nowIso = new Date(nowMs).toISOString();
+
+  const localSession: StudentExamSession = {
+    ...(existingSession || {
+      studentId: student.id,
+      studentName: student.name,
+      rollNumber: student.rollNumber,
+      violationCount: 0,
+    }),
+    studentId: student.id,
+    studentName: student.name,
+    rollNumber: student.rollNumber,
+    startedAtMs,
+    startedAt: existingSession?.startedAt || new Date(startedAtMs).toISOString(),
+    durationSeconds,
+    extraSeconds,
+    remainingSeconds,
+    sessionToken: options?.sessionToken || existingSession?.sessionToken,
+    deviceId: options?.deviceId || existingSession?.deviceId,
+    lastHeartbeatAt: nowIso,
+    lastHeartbeatAtMs: nowMs,
+    isOffline: false,
+    multiMonitorDetected: Boolean(existingSession?.multiMonitorDetected || options?.multiMonitorDetected),
+    multiMonitorDetectedAt:
+      existingSession?.multiMonitorDetectedAt || (options?.multiMonitorDetected ? nowIso : undefined),
+    status: remainingSeconds <= 0 ? 'completed' : (existingSession?.status === 'locked' ? 'locked' : 'in_exam'),
+    lastActiveAt: nowIso,
+  };
+
+  updateStudentExamSessionLocal(examId, student.id, localSession);
+  return { session: localSession, serverNowMs: nowMs };
+}
+
+export async function syncStudentExamSession(
+  examId: string,
+  studentId: string,
+  payload: SessionSyncPayload
+): Promise<ServerSessionResponse | null> {
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  if (hasStoredToken()) {
+    try {
+      const res = await api.post<any>(`/exams/${examId}/session/sync`, {
+        studentId,
+        ...payload,
+      });
+      if (res && res.session) {
+        updateStudentExamSessionLocal(examId, studentId, res.session);
+        return {
+          session: res.session as StudentExamSession,
+          serverNowMs: Number(res.serverNowMs) || nowMs,
+          conflict: Boolean(res.conflict),
+        };
+      }
+    } catch (err) {
+      console.warn('Could not sync student exam session with server:', err);
+    }
+  }
+
+  // Local fallback mirror so same-device cross-tab listeners also reflect changes
+  const existing = getExamById(examId)?.liveSessions?.[studentId];
+  if (existing) {
+    if (payload.sessionToken && existing.sessionToken && payload.sessionToken !== existing.sessionToken) {
+      return { session: existing, serverNowMs: nowMs, conflict: true };
+    }
+    const prevDisconnects = Array.isArray(existing.offlineDisconnects) ? existing.offlineDisconnects : [];
+    const nextDisconnects =
+      payload.offlineDisconnect && payload.offlineDisconnect.durationSeconds > 0
+        ? [...prevDisconnects, payload.offlineDisconnect].slice(-20)
+        : prevDisconnects;
+    const prevSelfies = Array.isArray(existing.selfieSnapshots) ? existing.selfieSnapshots : [];
+    const nextSelfies = payload.selfieSnapshot
+      ? [...prevSelfies, payload.selfieSnapshot].slice(-4)
+      : prevSelfies;
+
+    const merged: Partial<StudentExamSession> = {
+      status: payload.status || existing.status,
+      lockReason: payload.lockReason ?? existing.lockReason,
+      violationCount:
+        payload.violationCount !== undefined
+          ? Math.max(existing.violationCount || 0, payload.violationCount)
+          : existing.violationCount,
+      lastHeartbeatAt: nowIso,
+      lastHeartbeatAtMs: nowMs,
+      isOffline: payload.isOffline ?? false,
+      offlineDisconnects: nextDisconnects,
+      lastOfflineGapSeconds: payload.offlineDisconnect?.durationSeconds ?? existing.lastOfflineGapSeconds,
+      multiMonitorDetected: Boolean(existing.multiMonitorDetected || payload.multiMonitorDetected),
+      multiMonitorDetectedAt:
+        existing.multiMonitorDetectedAt || (payload.multiMonitorDetected ? nowIso : undefined),
+      selfieSnapshots: nextSelfies,
+      lastActiveAt: nowIso,
+    };
+    updateStudentExamSessionLocal(examId, studentId, merged);
+    return {
+      session: { ...existing, ...merged } as StudentExamSession,
+      serverNowMs: nowMs,
+      conflict: false,
+    };
+  }
+  return null;
+}
+
+export function toggleExamPeriodicSelfie(
+  examId: string,
+  enabled: boolean
+): QuestionPaperItem | null {
+  return updateExamPaper(examId, {
+    requirePeriodicSelfie: enabled,
+  });
+}
+
+function updateStudentExamSessionLocal(
+  examId: string,
+  studentId: string,
+  sessionData: Partial<StudentExamSession>
+): void {
+  examsStore.update((prev) =>
+    prev.map((exam) => {
+      if (exam.id !== examId) return exam;
+      const currentSessions = exam.liveSessions || {};
+      const prevSession = currentSessions[studentId] || {
+        studentId,
+        studentName: sessionData.studentName || 'Student',
+        rollNumber: sessionData.rollNumber || '',
+        status: 'not_started' as const,
+        remainingSeconds: (exam.duration || 60) * 60,
+        violationCount: 0,
+        lastActiveAt: new Date().toISOString(),
+      };
+
+      return {
+        ...exam,
+        liveSessions: {
+          ...currentSessions,
+          [studentId]: {
+            ...prevSession,
+            ...sessionData,
+            lastActiveAt: sessionData.lastActiveAt || new Date().toISOString(),
+          },
+        },
+        updatedAt: new Date().toISOString(),
+      };
+    })
+  );
+}
+
 export function updateStudentExamSession(
   examId: string,
   studentId: string,
@@ -440,6 +682,7 @@ export function addStudentExtraTime(
       const updatedSession: StudentExamSession = {
         ...s,
         remainingSeconds: newRemaining,
+        extraSeconds: (Number(s.extraSeconds) || 0) + extraSeconds,
         status: s.status === 'completed' && newRemaining > 0 ? 'in_exam' : s.status,
         lastActiveAt: new Date().toISOString(),
       };
@@ -482,6 +725,7 @@ export function addBatchExtraTime(examId: string, extraMinutes: number): void {
           newMap[stdId] = {
             ...s,
             remainingSeconds: s.remainingSeconds + extraSeconds,
+            extraSeconds: (Number(s.extraSeconds) || 0) + extraSeconds,
             lastActiveAt: now,
           };
         }

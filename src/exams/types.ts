@@ -27,16 +27,61 @@ export interface SyllabusCoverage {
   topicNames: string[];
 }
 
+export interface ExamQuestionOption {
+  id: string; // Canonical option ID
+  text: string;
+}
+
+export interface ExamQuestionItem {
+  id: string; // Canonical question ID
+  prompt: string;
+  options: ExamQuestionOption[];
+  marks?: number;
+  correctOptionId?: string;
+}
+
+export interface OfflineDisconnectRecord {
+  startedAt: string;
+  endedAt: string;
+  durationSeconds: number;
+}
+
+export interface SelfieSnapshotRecord {
+  capturedAt: string;
+  dataUrl: string; // Low-resolution JPEG data URL
+}
+
 export interface StudentExamSession {
   studentId: string;
   studentName: string;
   rollNumber: string;
   status: 'not_started' | 'in_exam' | 'locked' | 'completed';
   startedAt?: string;
+  startedAtMs?: number; // Authoritative server timestamp (epoch ms)
+  durationSeconds?: number; // Base exam duration in seconds
+  extraSeconds?: number; // Extra time granted by teacher
   remainingSeconds: number;
   violationCount: number;
   lockReason?: string;
   lastActiveAt: string;
+
+  // Single-device session lock
+  sessionToken?: string;
+  deviceId?: string;
+
+  // Heartbeat & offline disconnect tracking
+  lastHeartbeatAt?: string;
+  lastHeartbeatAtMs?: number;
+  isOffline?: boolean;
+  offlineDisconnects?: OfflineDisconnectRecord[];
+  lastOfflineGapSeconds?: number;
+
+  // Multi-monitor detection (desktop)
+  multiMonitorDetected?: boolean;
+  multiMonitorDetectedAt?: string;
+
+  // Periodic selfie snapshots (optional remote/online exams only)
+  selfieSnapshots?: SelfieSnapshotRecord[];
 }
 
 export interface QuestionPaperItem {
@@ -63,7 +108,10 @@ export interface QuestionPaperItem {
   // Safe Exam & Exam Centre Features
   questionFileUrl?: string; // PDF or Image URL / base64 / Drive link
   questionFileType?: 'pdf' | 'image';
+  questions?: ExamQuestionItem[]; // Optional structured/MCQ items for per-student shuffling
   isSafeExamEnabled?: boolean;
+  maxGraceStrikes?: number; // Defaults to 3; zero-grace instant lock after limit
+  requirePeriodicSelfie?: boolean; // Optional (default false) — remote/online exams only
   whitelistedStudentIds?: string[]; // Student IDs permitted by Sir
   isQuestionPublished?: boolean; // Published for revision & download after exam
   publishedAt?: string;

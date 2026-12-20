@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   ShieldAlert,
@@ -12,13 +12,14 @@ import {
   CheckCircle2,
   AlertTriangle,
   UserCheck,
-  UserX,
   Share2,
-  FileText,
   ExternalLink,
   Plus,
-  RotateCcw,
-  CheckSquare,
+  Volume2,
+  VolumeX,
+  WifiOff,
+  Monitor,
+  Camera,
 } from 'lucide-react';
 import { QuestionPaperItem, StudentExamSession } from '../../exams/types';
 import {
@@ -29,6 +30,7 @@ import {
   forceCompleteStudentExam,
   toggleStudentWhitelist,
   publishExamQuestionPaper,
+  toggleExamPeriodicSelfie,
   subscribeToLiveExam,
 } from '../../exams/examService';
 import { getAllStudents } from '../../students/service';
@@ -42,6 +44,45 @@ interface LiveExamMonitorModalProps {
   onUpdateExam: (updated: QuestionPaperItem) => void;
 }
 
+const HEARTBEAT_STALE_MS = 30000;
+const SOUND_MUTE_STORAGE_KEY = 'mec_exam_monitor_muted';
+
+function isSessionOffline(session: StudentExamSession | undefined, nowMs: number): boolean {
+  if (!session || session.status !== 'in_exam') return false;
+  if (session.isOffline) return true;
+  const hbMs =
+    Number(session.lastHeartbeatAtMs) ||
+    (session.lastHeartbeatAt ? Date.parse(session.lastHeartbeatAt) : NaN);
+  if (!Number.isFinite(hbMs) || hbMs <= 0) return false;
+  return nowMs - hbMs > HEARTBEAT_STALE_MS;
+}
+
+function playMonitorAlertChime(kind: 'locked' | 'offline'): void {
+  try {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = kind === 'locked' ? 'triangle' : 'sine';
+    const baseFreq = kind === 'locked' ? 880 : 587;
+    osc.frequency.setValueAtTime(baseFreq, ctx.currentTime);
+    if (kind === 'locked') {
+      osc.frequency.setValueAtTime(660, ctx.currentTime + 0.14);
+    }
+    gain.gain.setValueAtTime(0.001, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.36);
+    osc.onended = () => ctx.close().catch(() => {});
+  } catch {
+    // Audio playback blocked by browser policy until user interacts
+  }
+}
+
 export const LiveExamMonitorModal: React.FC<LiveExamMonitorModalProps> = ({
   exam: initialExam,
   isOpen,
@@ -50,10 +91,27 @@ export const LiveExamMonitorModal: React.FC<LiveExamMonitorModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'monitoring' | 'whitelist' | 'paper'>('monitoring');
   const [exam, setExam] = useState<QuestionPaperItem>(initialExam);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [previewSelfie, setPreviewSelfie] = useState<{ name: string; capturedAt: string; dataUrl: string } | null>(null);
+  const [isSoundMuted, setIsSoundMuted] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SOUND_MUTE_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const prevStatusMapRef = useRef<Record<string, { status: string; offline: boolean }>>({});
 
   useEffect(() => {
     setExam(initialExam);
   }, [initialExam]);
+
+  // 5-second ticker so stale heartbeats (> 30s) show Offline badge promptly
+  useEffect(() => {
+    if (!isOpen) return;
+    const ticker = setInterval(() => setNowMs(Date.now()), 5000);
+    return () => clearInterval(ticker);
+  }, [isOpen]);
 
   // Real-time direct Firestore subscription for low-latency live monitoring
   useEffect(() => {
@@ -64,6 +122,61 @@ export const LiveExamMonitorModal: React.FC<LiveExamMonitorModalProps> = ({
     });
     return () => unsub();
   }, [isOpen, initialExam.id, onUpdateExam]);
+
+  // Teacher Dashboard Live Sound Alert: chime on transition to 'locked' or 'offline'
+  useEffect(() => {
+    if (!isOpen) {
+      prevStatusMapRef.current = {};
+      return;
+    }
+
+    const sessions = exam.liveSessions || {};
+    const prev = prevStatusMapRef.current;
+    const hasBaseline = Object.keys(prev).length > 0;
+    let lockedAlert = false;
+    let offlineAlert = false;
+    const nextMap: Record<string, { status: string; offline: boolean }> = {};
+
+    Object.entries(sessions).forEach(([stdId, s]) => {
+      const offline = isSessionOffline(s, nowMs);
+      nextMap[stdId] = { status: s.status, offline };
+      if (hasBaseline) {
+        const old = prev[stdId];
+        if (s.status === 'locked' && old?.status !== 'locked') {
+          lockedAlert = true;
+        } else if (offline && !old?.offline) {
+          offlineAlert = true;
+        }
+      }
+    });
+
+    prevStatusMapRef.current = nextMap;
+
+    if (!isSoundMuted) {
+      if (lockedAlert) playMonitorAlertChime('locked');
+      else if (offlineAlert) playMonitorAlertChime('offline');
+    }
+  }, [exam.liveSessions, nowMs, isOpen, isSoundMuted]);
+
+  const handleToggleSoundMute = () => {
+    setIsSoundMuted((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SOUND_MUTE_STORAGE_KEY, String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const handleTogglePeriodicSelfie = () => {
+    const updated = toggleExamPeriodicSelfie(exam.id, !exam.requirePeriodicSelfie);
+    if (updated) {
+      setExam(updated);
+      onUpdateExam(updated);
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -128,6 +241,7 @@ export const LiveExamMonitorModal: React.FC<LiveExamMonitorModalProps> = ({
 
   const lockedCount = Object.values(sessions).filter((s) => s.status === 'locked').length;
   const inExamCount = Object.values(sessions).filter((s) => s.status === 'in_exam').length;
+  const offlineCount = Object.values(sessions).filter((s) => isSessionOffline(s, nowMs)).length;
   const completedCount = Object.values(sessions).filter((s) => s.status === 'completed').length;
 
   return (
@@ -160,6 +274,19 @@ export const LiveExamMonitorModal: React.FC<LiveExamMonitorModalProps> = ({
 
           <div className="flex items-center gap-2">
             <button
+              type="button"
+              onClick={handleToggleSoundMute}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                isSoundMuted
+                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700'
+                  : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+              }`}
+              title={isSoundMuted ? 'Unmute live lock/offline sound alerts' : 'Mute live lock/offline sound alerts'}
+            >
+              {isSoundMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{isSoundMuted ? 'Muted' : 'Alerts On'}</span>
+            </button>
+            <button
               onClick={onClose}
               className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
@@ -183,6 +310,14 @@ export const LiveExamMonitorModal: React.FC<LiveExamMonitorModalProps> = ({
                 Locked: <strong className="font-mono">{lockedCount}</strong>
               </span>
             </div>
+            {offlineCount > 0 && (
+              <div className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-ping" />
+                <span className="font-semibold text-amber-700 dark:text-amber-300">
+                  Offline: <strong className="font-mono">{offlineCount}</strong>
+                </span>
+              </div>
+            )}
             <div className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-indigo-500" />
               <span className="font-semibold text-slate-700 dark:text-slate-300">
@@ -232,6 +367,21 @@ export const LiveExamMonitorModal: React.FC<LiveExamMonitorModalProps> = ({
                 <span>Unlock All Locked ({lockedCount})</span>
               </Button>
             )}
+
+            {/* Optional Remote Exam Periodic Selfie Snapshot Toggle */}
+            <button
+              type="button"
+              onClick={handleTogglePeriodicSelfie}
+              className={`px-3 py-1.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs cursor-pointer border ${
+                exam.requirePeriodicSelfie
+                  ? 'bg-indigo-600 hover:bg-indigo-700 text-white border-indigo-600'
+                  : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50'
+              }`}
+              title="Enable optional webcam selfie checks for remote/online exams (keep OFF for classroom exams)"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span>{exam.requirePeriodicSelfie ? 'Selfie Check: ON' : 'Selfie Check: OFF'}</span>
+            </button>
 
             {/* Post-Exam Question Paper Publish Button */}
             <button
@@ -319,6 +469,9 @@ export const LiveExamMonitorModal: React.FC<LiveExamMonitorModalProps> = ({
                       const isLocked = status === 'locked';
                       const isInExam = status === 'in_exam';
                       const isCompleted = status === 'completed';
+                      const isOffline = isSessionOffline(session, nowMs);
+                      const disconnectCount = session?.offlineDisconnects?.length || 0;
+                      const selfies = session?.selfieSnapshots || [];
 
                       return (
                         <div
@@ -326,6 +479,8 @@ export const LiveExamMonitorModal: React.FC<LiveExamMonitorModalProps> = ({
                           className={`p-4 rounded-2xl border transition-all flex flex-col justify-between gap-3 ${
                             isLocked
                               ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 shadow-md ring-2 ring-rose-500/50'
+                              : isOffline
+                              ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700 shadow-sm ring-2 ring-amber-400/40'
                               : isInExam
                               ? 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/80 shadow-2xs'
                               : isCompleted
@@ -380,7 +535,49 @@ export const LiveExamMonitorModal: React.FC<LiveExamMonitorModalProps> = ({
                                   {session.violationCount} {session.violationCount === 1 ? 'Strike' : 'Strikes'}
                                 </span>
                               )}
+
+                              {isOffline && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500 text-white flex items-center gap-1 animate-pulse">
+                                  <WifiOff className="w-3 h-3" />
+                                  Offline / Disconnected
+                                </span>
+                              )}
+
+                              {!isOffline && session?.lastOfflineGapSeconds ? (
+                                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                                  Last Gap: {session.lastOfflineGapSeconds}s ({disconnectCount}×)
+                                </span>
+                              ) : null}
+
+                              {session?.multiMonitorDetected && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300 flex items-center gap-1">
+                                  <Monitor className="w-3 h-3" />
+                                  Multi-Monitor
+                                </span>
+                              )}
                             </div>
+
+                            {selfies.length > 0 && (
+                              <div className="flex items-center gap-1.5 pt-1">
+                                {selfies.map((snap, idx) => (
+                                  <button
+                                    key={idx}
+                                    type="button"
+                                    onClick={() =>
+                                      setPreviewSelfie({
+                                        name: `${std.name} (#${std.rollNumber})`,
+                                        capturedAt: snap.capturedAt,
+                                        dataUrl: snap.dataUrl,
+                                      })
+                                    }
+                                    className="w-10 h-8 rounded-md overflow-hidden border border-slate-300 dark:border-slate-600 hover:ring-2 hover:ring-indigo-500 cursor-pointer"
+                                    title={`View snapshot #${idx + 1}`}
+                                  >
+                                    <img src={snap.dataUrl} alt="Snapshot" className="w-full h-full object-cover" />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                           </div>
 
                           {/* Candidate Actions */}
@@ -540,6 +737,40 @@ export const LiveExamMonitorModal: React.FC<LiveExamMonitorModalProps> = ({
           )}
         </div>
       </div>
+
+      {/* Selfie Snapshot Verification Lightbox */}
+      {previewSelfie && (
+        <div
+          className="fixed inset-0 z-[60] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPreviewSelfie(null)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 p-4 max-w-md w-full space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">{previewSelfie.name}</h4>
+                <p className="text-[11px] text-slate-500">
+                  Captured: {new Date(previewSelfie.capturedAt).toLocaleString('en-IN')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewSelfie(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <img
+              src={previewSelfie.dataUrl}
+              alt="Student Verification Snapshot"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

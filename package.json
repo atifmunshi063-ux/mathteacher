@@ -38,6 +38,7 @@
     "jsonwebtoken": "^9.0.3",
     "katex": "^0.18.7",
     "lucide-react": "^0.546.0",
+    "pdfjs-dist": "^6.5.438",
     "qrcode.react": "^4.2.0",
     "react": "^19.0.1",
     "react-confetti": "^6.4.0",

@@ -1489,6 +1489,262 @@ app.delete('/api/exams/:id', authenticateToken, authorizeRole('TEACHER', 'ADMIN'
   }
 });
 
+// Helper: compute authoritative server-side remaining seconds for an exam session
+function computeServerRemainingSeconds(session, defaultDurationSeconds, serverNowMs) {
+  const durationSeconds = Number(session?.durationSeconds) || defaultDurationSeconds;
+  const extraSeconds = Number(session?.extraSeconds) || 0;
+  const startedAtMs = Number(session?.startedAtMs) || (session?.startedAt ? Date.parse(session.startedAt) : NaN);
+
+  if (!Number.isFinite(startedAtMs) || startedAtMs <= 0) {
+    return Math.max(0, durationSeconds + extraSeconds);
+  }
+  const elapsedSeconds = Math.max(0, Math.floor((serverNowMs - startedAtMs) / 1000));
+  return Math.max(0, durationSeconds + extraSeconds - elapsedSeconds);
+}
+
+// POST /api/exams/:id/session/start — Tamper-proof server-side timer start/resume + single-device token
+app.post('/api/exams/:id/session/start', authenticateToken, async (req, res) => {
+  const examId = req.params.id;
+  const requestedStudentId = req.body?.studentId ? String(req.body.studentId) : '';
+  const studentId = isStudent(req)
+    ? String(req.user.student_id || req.user.id)
+    : (requestedStudentId || String(req.user.student_id || req.user.id));
+
+  if (isStudent(req) && requestedStudentId && requestedStudentId !== studentId) {
+    return res.status(403).json({ error: 'Cannot start exam session for another student' });
+  }
+
+  try {
+    const serverNowMs = Date.now();
+    const serverNowIso = new Date(serverNowMs).toISOString();
+    const incomingToken = req.body?.sessionToken ? String(req.body.sessionToken) : undefined;
+    const incomingDeviceId = req.body?.deviceId ? String(req.body.deviceId) : undefined;
+    const multiMonitorDetected = Boolean(req.body?.multiMonitorDetected);
+
+    const result = await firestore.runTransaction(async (tx) => {
+      const examRef = firestore.collection('exams').doc(String(examId));
+      const snap = await tx.get(examRef);
+      if (!snap.exists) {
+        return { notFound: true };
+      }
+
+      const exam = snap.data() || {};
+      const defaultDurationSeconds = (Number(exam.duration) || 60) * 60;
+      const liveSessions = exam.liveSessions || {};
+      const existing = liveSessions[studentId];
+
+      let session;
+      if (existing && (existing.startedAtMs || existing.startedAt)) {
+        // Already started — preserve original server startedAt so refresh cannot reset timer
+        const preservedStartMs = Number(existing.startedAtMs) || Date.parse(existing.startedAt) || serverNowMs;
+        const remainingSeconds = computeServerRemainingSeconds(
+          { ...existing, startedAtMs: preservedStartMs },
+          defaultDurationSeconds,
+          serverNowMs
+        );
+        const status = remainingSeconds <= 0 ? 'completed' : (existing.status === 'not_started' ? 'in_exam' : existing.status);
+
+        session = {
+          ...existing,
+          studentId,
+          studentName: existing.studentName || req.body?.studentName || req.user.name || 'Student',
+          rollNumber: existing.rollNumber || req.body?.rollNumber || '',
+          startedAtMs: preservedStartMs,
+          startedAt: existing.startedAt || new Date(preservedStartMs).toISOString(),
+          durationSeconds: Number(existing.durationSeconds) || defaultDurationSeconds,
+          extraSeconds: Number(existing.extraSeconds) || 0,
+          remainingSeconds,
+          status,
+          // Always stamp the newest starting sessionToken so older tabs/devices get auto-locked
+          sessionToken: incomingToken || existing.sessionToken,
+          deviceId: incomingDeviceId || existing.deviceId,
+          lastHeartbeatAt: serverNowIso,
+          lastHeartbeatAtMs: serverNowMs,
+          isOffline: false,
+          multiMonitorDetected: Boolean(existing.multiMonitorDetected || multiMonitorDetected),
+          multiMonitorDetectedAt: existing.multiMonitorDetectedAt || (multiMonitorDetected ? serverNowIso : undefined),
+          lastActiveAt: serverNowIso,
+        };
+      } else {
+        // First time starting — stamp authoritative server time
+        session = {
+          studentId,
+          studentName: req.body?.studentName || req.user.name || 'Student',
+          rollNumber: req.body?.rollNumber || '',
+          status: 'in_exam',
+          startedAtMs: serverNowMs,
+          startedAt: serverNowIso,
+          durationSeconds: defaultDurationSeconds,
+          extraSeconds: 0,
+          remainingSeconds: defaultDurationSeconds,
+          violationCount: 0,
+          sessionToken: incomingToken,
+          deviceId: incomingDeviceId,
+          lastHeartbeatAt: serverNowIso,
+          lastHeartbeatAtMs: serverNowMs,
+          isOffline: false,
+          offlineDisconnects: [],
+          multiMonitorDetected,
+          multiMonitorDetectedAt: multiMonitorDetected ? serverNowIso : undefined,
+          selfieSnapshots: [],
+          lastActiveAt: serverNowIso,
+        };
+      }
+
+      tx.update(examRef, {
+        liveSessions: {
+          ...liveSessions,
+          [studentId]: session,
+        },
+        updatedAt: serverNowIso,
+      });
+
+      return { session, serverNowMs };
+    });
+
+    if (result.notFound) {
+      return res.status(404).json({ error: 'Exam not found' });
+    }
+
+    return res.json({
+      success: true,
+      serverNowMs: result.serverNowMs,
+      session: result.session,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/exams/:id/session/sync — Heartbeat, violation reporting, single-device guard, snapshots
+app.post('/api/exams/:id/session/sync', authenticateToken, async (req, res) => {
+  const examId = req.params.id;
+  const requestedStudentId = req.body?.studentId ? String(req.body.studentId) : '';
+  const studentId = isStudent(req)
+    ? String(req.user.student_id || req.user.id)
+    : (requestedStudentId || String(req.user.student_id || req.user.id));
+
+  if (isStudent(req) && requestedStudentId && requestedStudentId !== studentId) {
+    return res.status(403).json({ error: 'Cannot sync exam session for another student' });
+  }
+
+  try {
+    const serverNowMs = Date.now();
+    const serverNowIso = new Date(serverNowMs).toISOString();
+
+    const result = await firestore.runTransaction(async (tx) => {
+      const examRef = firestore.collection('exams').doc(String(examId));
+      const snap = await tx.get(examRef);
+      if (!snap.exists) {
+        return { notFound: true };
+      }
+
+      const exam = snap.data() || {};
+      const defaultDurationSeconds = (Number(exam.duration) || 60) * 60;
+      const liveSessions = exam.liveSessions || {};
+      const existing = liveSessions[studentId];
+
+      if (!existing) {
+        return { session: null, serverNowMs };
+      }
+
+      // Single-device session lock check: reject stale tab overwrites!
+      const incomingToken = req.body?.sessionToken ? String(req.body.sessionToken) : undefined;
+      if (incomingToken && existing.sessionToken && incomingToken !== existing.sessionToken) {
+        return {
+          conflict: true,
+          session: existing,
+          serverNowMs,
+        };
+      }
+
+      const remainingSeconds = computeServerRemainingSeconds(existing, defaultDurationSeconds, serverNowMs);
+      const clientStatus = req.body?.status;
+      const clientViolations = Number(req.body?.violationCount);
+
+      // Students can only escalate status to 'locked' or 'completed' (never self-unlock!)
+      let nextStatus = existing.status;
+      if (remainingSeconds <= 0) {
+        nextStatus = 'completed';
+      } else if (clientStatus === 'locked' || clientStatus === 'completed') {
+        nextStatus = clientStatus;
+      } else if (!isStudent(req) && clientStatus === 'in_exam') {
+        nextStatus = 'in_exam';
+      }
+
+      // Track offline disconnects (cap at last 20 entries)
+      const prevDisconnects = Array.isArray(existing.offlineDisconnects) ? existing.offlineDisconnects : [];
+      const incomingDisconnect = req.body?.offlineDisconnect;
+      const nextDisconnects =
+        incomingDisconnect && Number(incomingDisconnect.durationSeconds) > 0
+          ? [...prevDisconnects, incomingDisconnect].slice(-20)
+          : prevDisconnects;
+
+      const lastOfflineGapSeconds =
+        incomingDisconnect && Number(incomingDisconnect.durationSeconds) > 0
+          ? Number(incomingDisconnect.durationSeconds)
+          : existing.lastOfflineGapSeconds;
+
+      // Track periodic selfie snapshots (low-res JPEG, cap at last 4 entries)
+      const prevSelfies = Array.isArray(existing.selfieSnapshots) ? existing.selfieSnapshots : [];
+      const incomingSelfie = req.body?.selfieSnapshot;
+      const nextSelfies =
+        incomingSelfie &&
+        typeof incomingSelfie.dataUrl === 'string' &&
+        incomingSelfie.dataUrl.startsWith('data:image/') &&
+        incomingSelfie.dataUrl.length < 150000
+          ? [...prevSelfies, incomingSelfie].slice(-4)
+          : prevSelfies;
+
+      const multiMonitorDetected = Boolean(existing.multiMonitorDetected || req.body?.multiMonitorDetected);
+
+      const updatedSession = {
+        ...existing,
+        status: nextStatus,
+        remainingSeconds,
+        violationCount: Number.isFinite(clientViolations)
+          ? Math.max(Number(existing.violationCount) || 0, clientViolations)
+          : (Number(existing.violationCount) || 0),
+        lockReason: nextStatus === 'locked'
+          ? (req.body?.lockReason || existing.lockReason || 'Exam violation detected')
+          : existing.lockReason,
+        lastHeartbeatAt: serverNowIso,
+        lastHeartbeatAtMs: serverNowMs,
+        isOffline: req.body?.isOffline !== undefined ? Boolean(req.body.isOffline) : false,
+        offlineDisconnects: nextDisconnects,
+        lastOfflineGapSeconds,
+        multiMonitorDetected,
+        multiMonitorDetectedAt: existing.multiMonitorDetectedAt || (req.body?.multiMonitorDetected ? serverNowIso : undefined),
+        selfieSnapshots: nextSelfies,
+        lastActiveAt: serverNowIso,
+      };
+
+      tx.update(examRef, {
+        liveSessions: {
+          ...liveSessions,
+          [studentId]: updatedSession,
+        },
+        updatedAt: serverNowIso,
+      });
+
+      return { session: updatedSession, serverNowMs };
+    });
+
+    if (result.notFound) {
+      return res.status(404).json({ error: 'Exam not found' });
+    }
+
+    return res.json({
+      success: !result.conflict,
+      conflict: Boolean(result.conflict),
+      serverNowMs: result.serverNowMs,
+      session: result.session,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // GET /api/exam-results
 app.get('/api/exam-results', async (req, res) => {
   try {
@@ -1621,11 +1877,16 @@ app.delete('/api/fees/:id', authenticateToken, authorizeRole('TEACHER', 'ADMIN')
 // ==========================================
 
 // GET /api/doubts
-app.get('/api/doubts', async (req, res) => {
+app.get('/api/doubts', authenticateToken, async (req, res) => {
   try {
     let doubts = await queryCollection('doubts');
     if (isStudent(req)) {
-      doubts = doubts.filter(d => d.student_id === req.user.student_id);
+      const sid = req.user.student_id;
+      const uid = req.user.id;
+      doubts = doubts.filter(d =>
+        (sid && (d.student_id === sid || d.studentId === sid)) ||
+        (uid && (d.student_user_id === uid || d.studentUserId === uid || d.student_id === uid))
+      );
     }
     return res.json(doubts);
   } catch (err) {
@@ -1635,17 +1896,53 @@ app.get('/api/doubts', async (req, res) => {
 
 // POST /api/doubts
 app.post('/api/doubts', authenticateToken, authorizeRole('STUDENT', 'TEACHER', 'ADMIN'), async (req, res) => {
-  const { title, description } = req.body;
-  if (!title) return res.status(400).json({ error: 'Title is required' });
+  const {
+    id: clientId,
+    title,
+    topic,
+    description,
+    question,
+    questionText,
+    latex_formula,
+    batch_id,
+    batchName,
+    className,
+    student_name,
+    studentName,
+    studentEmail,
+    attachment_url,
+    attachmentUrl,
+    teacher_id,
+    teacherId,
+  } = req.body || {};
 
-  const effectiveStudentId = isStudent(req) ? req.user.student_id : req.body.student_id;
-  const id = `doubt_${randomUUID()}`;
+  const finalQuestion = String(question || questionText || description || '').trim();
+  const finalTopic = String(topic || title || 'Mathematics Problem').trim();
+  if (!finalQuestion && !finalTopic) {
+    return res.status(400).json({ error: 'Question is required' });
+  }
+
+  const effectiveStudentId = isStudent(req)
+    ? (req.user.student_id || req.body?.student_id || req.user.id)
+    : (req.body?.student_id || '');
+  const id = clientId ? String(clientId) : `dbt_${randomUUID()}`;
   const data = {
     id,
     student_id: effectiveStudentId || '',
-    title,
-    description: description || '',
-    status: 'open',
+    student_user_id: req.user.id || '',
+    student_name: student_name || studentName || req.user.name || 'Student',
+    student_email: studentEmail || req.user.email || '',
+    batch_id: batch_id || null,
+    batchName: batchName || '',
+    className: className || '',
+    teacher_id: teacher_id || teacherId || null,
+    title: finalTopic,
+    topic: finalTopic,
+    description: finalQuestion,
+    question: finalQuestion,
+    latex_formula: latex_formula || '',
+    attachment_url: attachment_url || attachmentUrl || null,
+    status: 'pending',
     answer: '',
     answered_by: null,
     created_at: new Date().toISOString()
